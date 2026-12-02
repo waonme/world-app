@@ -51,7 +51,7 @@
                 "branch": "ブランチ",
                 "commit": "コミット"
             },
-            "mutedUsers": "ミュート中のユーザー",
+            "mute": "ミュート",
             "invitation": "招待"
         },
         "displaySettings": {
@@ -321,7 +321,9 @@
             "links": "リンク集",
             "closeQrCode": "閉じる",
             "mute": "ミュート",
-            "unmute": "ミュート解除"
+            "unmute": "ミュート解除",
+            "muteIcon": "アイコンをミュート",
+            "unmuteIcon": "アイコンのミュートを解除"
         },
         "explorer": {
             "createCommunity": "コミュニティを作成",
@@ -570,9 +572,89 @@
             "createFailed": "リストの作成に失敗しました。もう一度お試しください。",
             "pinFailed": "リストは作成されましたが、ピン留めに失敗しました。リスト一覧から後でピン留めできます。"
         },
-        "mutedUsers": {
-            "title": "ミュート中のユーザー",
-            "empty": "ミュート中のユーザーはいません"
+        "muteSettings": {
+            "title": "ミュート",
+            "localOnly": "ミュートの設定はこの端末だけに保存され、他の端末や他の人には公開されません。ミュートしても通知は届きます。",
+            "delete": "削除",
+            "strength": {
+                "soft": "畳む",
+                "hard": "隠す",
+                "change": "強さを変更",
+                "softDescription": "畳む(1行にして、タップで表示)",
+                "hardDescription": "隠す(跡を残さず非表示)"
+            },
+            "expiry": {
+                "never": "無期限",
+                "day": "1日",
+                "week": "1週間",
+                "month": "1か月",
+                "until": "{{date}}まで",
+                "change": "期限を変更(今から数えます)"
+            },
+            "users": {
+                "title": "ユーザー",
+                "empty": "ミュート中のユーザーはいません",
+                "idPlaceholder": "ユーザーID(ccid・ActivityPubのURL・BlueskyのDID)",
+                "add": "追加"
+            },
+            "words": {
+                "title": "ワード",
+                "empty": "ミュート中のワードはありません",
+                "placeholder": "投稿の本文に含まれる語(大文字小文字は区別しません)",
+                "add": "追加"
+            },
+            "icons": {
+                "title": "アイコン",
+                "empty": "ミュート中のアイコンはありません",
+                "noIcon": "このユーザーはアイコンを設定していません"
+            },
+            "transfer": {
+                "title": "書き出しと取り込み",
+                "export": "エクスポート",
+                "import": "インポート"
+            },
+            "export": {
+                "title": "エクスポート",
+                "description": "有効なミュートをJSONで書き出します。期限切れのものは含みません。",
+                "copy": "コピー",
+                "copied": "コピーしました",
+                "share": "共有"
+            },
+            "import": {
+                "title": "インポート",
+                "mode": {
+                    "json": "JSON",
+                    "lines": "ワード一覧"
+                },
+                "jsonDescription": "エクスポートしたJSONを貼り付けます。既存のミュートに追加・統合され、置き換えはしません。",
+                "linesDescription": "1行に1ワードで貼り付けます。下で選んだ強さと期限が全行に適用されます。",
+                "jsonPlaceholder": "{ \"format\": \"arakoshi-mute\", \"version\": 1, ... }",
+                "linesPlaceholder": "ワードを1行に1つ",
+                "run": "インポート",
+                "imported": "{{count}}件を取り込みました",
+                "expiredSkipped": "期限切れの{{count}}件は取り込みませんでした",
+                "problems": "取り込めなかった項目が{{count}}件あります",
+                "section": {
+                    "words": "ワード",
+                    "users": "ユーザー",
+                    "icons": "アイコン"
+                },
+                "error": {
+                    "not-json": "JSONとして読めませんでした。何も変更していません",
+                    "not-object": "JSONのオブジェクトではありません。何も変更していません",
+                    "wrong-format": "arakoshi-mute形式ではありません。何も変更していません",
+                    "unsupported-version": "対応していないバージョンです。何も変更していません",
+                    "bad-section": "words / users / icons は配列である必要があります。何も変更していません"
+                },
+                "reason": {
+                    "not-object": "オブジェクトではありません",
+                    "bad-text": "ワードが不正です",
+                    "bad-id": "IDが不正です",
+                    "bad-icon": "アイコンが不正です",
+                    "bad-strength": "強さは soft か hard です",
+                    "bad-expires": "期限が不正です(例: 2026-12-09T15:00+09:00 か null)"
+                }
+            }
         },
         "invitationSettings": {
             "title": "招待",
@@ -704,7 +786,11 @@
             "confirmUnpublish": "タイムラインから非掲載",
             "confirmUnpublishDescription": "この投稿を{{name}}から非掲載にしてもよろしいですか？投稿そのものは削除されません。",
             "unpublish": "非掲載にする",
-            "homeTimeline": "ホーム"
+            "homeTimeline": "ホーム",
+            "muteUser": "このユーザーをミュート",
+            "unmuteUser": "このユーザーのミュートを解除",
+            "muteIcon": "アイコンをミュート",
+            "unmuteIcon": "アイコンのミュートを解除"
         },
         "collapsibleBody": {
             "showMore": "もっと見る"
@@ -1034,7 +1120,7 @@
             "unknownWords": "単語帳にない単語が入力されています({{positions}}番目)。綴りを確認してください。"
         },
         "mutedMessage": {
-            "title": "ミュートしたユーザーの投稿",
+            "title": "ミュートした投稿",
             "show": "表示"
         }
     },

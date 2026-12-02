@@ -36,7 +36,7 @@ import { useNavigation } from '../contexts/Navigation'
 import { QueryTimeline } from '../components/QueryTimeline'
 import { MediaGridTimeline } from '../components/MediaGridTimeline'
 import { usePersistent } from '../hooks/usePersistent'
-import { usePreference } from '../contexts/Preference'
+import { useMute } from '../contexts/Mute'
 import type { Document } from '@concrnt/client'
 import { NotFoundError, PermissionError } from '@concrnt/client'
 import { ErrorBoundary } from 'react-error-boundary'
@@ -313,8 +313,10 @@ const Body = (props: BodyProps) => {
 
     const [blocks] = useSubscribe(client.blocks)
     const isBlocking = blocks.includes(props.ccid)
-    const [mutedUsers, setMutedUsers] = usePreference('mutedUsers')
-    const isMuting = mutedUsers.includes(props.ccid)
+    const { rules: muteRules, addUser: muteUser, removeUser: unmuteUser, addIcon, removeIcon, isIconMuted } = useMute()
+    const isMuting = muteRules.users.some((rule) => rule.id === props.ccid)
+    const avatar = profile.value.avatar
+    const isIconMuting = avatar !== undefined && isIconMuted(props.ccid, avatar)
 
     const [tab, setTab] = useState<'posts' | 'media' | 'activity'>('posts')
 
@@ -417,15 +419,28 @@ const Body = (props: BodyProps) => {
                 <ListItem
                     key="mute"
                     onClick={() => {
-                        setMutedUsers(
-                            isMuting ? mutedUsers.filter((e) => e !== props.ccid) : [...mutedUsers, props.ccid]
-                        )
+                        if (isMuting) unmuteUser(props.ccid)
+                        else muteUser(props.ccid, 'hard', null)
                         setMenuOpen(false)
                     }}
                 >
                     <Text>{isMuting ? t('unmute') : t('mute')}</Text>
                 </ListItem>
             )
+            if (avatar) {
+                options.push(
+                    <ListItem
+                        key="muteIcon"
+                        onClick={() => {
+                            if (isIconMuting) removeIcon(props.ccid, avatar)
+                            else addIcon(props.ccid, avatar, null)
+                            setMenuOpen(false)
+                        }}
+                    >
+                        <Text>{isIconMuting ? t('unmuteIcon') : t('muteIcon')}</Text>
+                    </ListItem>
+                )
+            }
             if (isBlocking) {
                 options.push(
                     <ListItem
@@ -454,8 +469,12 @@ const Body = (props: BodyProps) => {
     }, [
         isBlocking,
         isMuting,
-        mutedUsers,
-        setMutedUsers,
+        muteUser,
+        unmuteUser,
+        avatar,
+        isIconMuting,
+        addIcon,
+        removeIcon,
         isMe,
         t,
         shareURL,
@@ -543,12 +562,12 @@ const Body = (props: BodyProps) => {
                         style={{
                             width: `100px`,
                             height: `100px`,
-                            cursor: profile.value.avatar ? 'pointer' : undefined
+                            cursor: avatar && !isIconMuting ? 'pointer' : undefined
                         }}
-                        src={profile.value.avatar}
+                        src={avatar}
                         onClick={() => {
-                            const avatar = profile.value.avatar
-                            if (!avatar) return
+                            // アイコンをミュートしている間は、置き換えた元の画像を開かない
+                            if (!avatar || isIconMuting) return
                             mediaViewer.open([{ mediaURL: avatar, mediaType: 'image/*' }])
                         }}
                     />

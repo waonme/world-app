@@ -12,6 +12,7 @@ import { ScannerProvider } from './contexts/Scanner'
 import { LoadingFull } from './components/LoadingFull'
 import { ClientProvider, useClientSetupProgress } from './contexts/Client'
 import { CachedThemeProvider, ThemeProvider } from './contexts/Theme'
+import { MuteProvider } from './contexts/Mute'
 import { PreferenceProvider } from './contexts/Preference'
 import { HapticsProvider } from './contexts/Haptics'
 import { OverlayProvider } from './contexts/Overlay'
@@ -72,52 +73,54 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
                                 </OverlayStackProvider>
                             }
                         >
-                            <PreferenceProvider>
-                                <HapticsProvider>
-                                    <ThemeProvider>
-                                        <MediaProxyProvider>
-                                            <ImageCropperProvider>
-                                                <OverlayStackProvider>
-                                                    <OverlayStackBackBridge />
-                                                    <GuestNoticeProvider>
-                                                        <EmojiPickerProvider>
-                                                            <ComposerDraftProvider>
-                                                                <TimelineSearchProvider>
-                                                                    <ComposerProvider>
-                                                                        <ScannerProvider>
-                                                                            {/* AudioPlayerはOverlayProvider(FABのslot)の外側: ミニプレイヤーをFABより後ろに描いて前面にする(zIndex不使用) */}
-                                                                            <AudioPlayerProvider>
-                                                                                <OverlayProvider>
-                                                                                    <MediaViewerProvider
-                                                                                        renderPost={(uri) => (
-                                                                                            <PostView
-                                                                                                uri={uri}
-                                                                                                embedded
-                                                                                            />
-                                                                                        )}
-                                                                                    >
-                                                                                        <TickerProvider>
-                                                                                            <UrlSummaryProvider>
-                                                                                                <TranslationProvider>
-                                                                                                    <App />
-                                                                                                </TranslationProvider>
-                                                                                            </UrlSummaryProvider>
-                                                                                        </TickerProvider>
-                                                                                    </MediaViewerProvider>
-                                                                                </OverlayProvider>
-                                                                            </AudioPlayerProvider>
-                                                                        </ScannerProvider>
-                                                                    </ComposerProvider>
-                                                                </TimelineSearchProvider>
-                                                            </ComposerDraftProvider>
-                                                        </EmojiPickerProvider>
-                                                    </GuestNoticeProvider>
-                                                </OverlayStackProvider>
-                                            </ImageCropperProvider>
-                                        </MediaProxyProvider>
-                                    </ThemeProvider>
-                                </HapticsProvider>
-                            </PreferenceProvider>
+                            <MuteProvider>
+                                <PreferenceProvider>
+                                    <HapticsProvider>
+                                        <ThemeProvider>
+                                            <MediaProxyProvider>
+                                                <ImageCropperProvider>
+                                                    <OverlayStackProvider>
+                                                        <OverlayStackBackBridge />
+                                                        <GuestNoticeProvider>
+                                                            <EmojiPickerProvider>
+                                                                <ComposerDraftProvider>
+                                                                    <TimelineSearchProvider>
+                                                                        <ComposerProvider>
+                                                                            <ScannerProvider>
+                                                                                {/* AudioPlayerはOverlayProvider(FABのslot)の外側: ミニプレイヤーをFABより後ろに描いて前面にする(zIndex不使用) */}
+                                                                                <AudioPlayerProvider>
+                                                                                    <OverlayProvider>
+                                                                                        <MediaViewerProvider
+                                                                                            renderPost={(uri) => (
+                                                                                                <PostView
+                                                                                                    uri={uri}
+                                                                                                    embedded
+                                                                                                />
+                                                                                            )}
+                                                                                        >
+                                                                                            <TickerProvider>
+                                                                                                <UrlSummaryProvider>
+                                                                                                    <TranslationProvider>
+                                                                                                        <App />
+                                                                                                    </TranslationProvider>
+                                                                                                </UrlSummaryProvider>
+                                                                                            </TickerProvider>
+                                                                                        </MediaViewerProvider>
+                                                                                    </OverlayProvider>
+                                                                                </AudioPlayerProvider>
+                                                                            </ScannerProvider>
+                                                                        </ComposerProvider>
+                                                                    </TimelineSearchProvider>
+                                                                </ComposerDraftProvider>
+                                                            </EmojiPickerProvider>
+                                                        </GuestNoticeProvider>
+                                                    </OverlayStackProvider>
+                                                </ImageCropperProvider>
+                                            </MediaProxyProvider>
+                                        </ThemeProvider>
+                                    </HapticsProvider>
+                                </PreferenceProvider>
+                            </MuteProvider>
                         </ClientProvider>
                     </AgeGateProvider>
                 </BackHandlerProvider>

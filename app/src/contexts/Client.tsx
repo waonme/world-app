@@ -12,6 +12,7 @@ import { setupDefaultTimelines } from '../utils/clientSetup'
 import { loadStoredInvitation } from '../utils/invitation'
 import { SubkeyInvalidDrawer } from '../components/SubkeyInvalidDrawer'
 import { isPushEnabled, unregisterPush } from '../lib/push'
+import { clearLocalStorage } from '../lib/localState'
 
 export interface ClientContextState {
     client: Client
@@ -403,7 +404,7 @@ export const ClientProvider = (props: Props): ReactNode => {
         if (client && isPushEnabled()) {
             await unregisterPush(client).catch(() => {})
         }
-        localStorage.clear()
+        clearLocalStorage()
         if (ccid) {
             await deleteResourceCache(ccid).catch(() => {})
         }

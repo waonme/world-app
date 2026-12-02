@@ -6,7 +6,6 @@ import { NotFoundError } from '@concrnt/client'
 import type { AtprotoFollowSchema } from '@concrnt/worldlib'
 import { Schemas } from '@concrnt/worldlib'
 import { useClient } from '../contexts/Client'
-import { useMediaProxy } from '../contexts/MediaProxy'
 import { CssVar } from '../types/Theme'
 import type { BskyProfile } from '../utils/bluesky'
 import { followKey } from '../utils/bluesky'
@@ -206,7 +205,6 @@ const FollowersList = (props: { firstPagePromise: Promise<FollowersPage | null>;
 const ProfileRow = (props: { profile: BskyProfile; onNavigate?: () => void }) => {
     const { t } = useTranslation('', { keyPrefix: 'components.bskyFollowList' })
     const { client } = useClient()
-    const { getImageURL } = useMediaProxy()
     const stack = useStack()
 
     const [followed, setFollowed] = useState<boolean | undefined>(undefined)
@@ -277,7 +275,7 @@ const ProfileRow = (props: { profile: BskyProfile; onNavigate?: () => void }) =>
         >
             <Avatar
                 ccid={props.profile.did}
-                src={getImageURL(props.profile.avatar, { maxWidth: 96 })}
+                src={props.profile.avatar}
                 style={{
                     width: '48px',
                     height: '48px',

@@ -1,7 +1,8 @@
 import { Avatar, Button, CCWallpaper, CssVar, useTheme, View, Text, Divider } from '@concrnt/ui'
 import { useNavigation } from '../contexts/Navigation'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useClient } from '../contexts/Client'
 import type { Document } from '@concrnt/client'
@@ -12,10 +13,46 @@ import type { BskyAuthorFeed, BskyFeedItem, BskyProfile } from '../utils/bluesky
 import { bskyProfileUrl, followKey } from '../utils/bluesky'
 import { BlueskyRecord } from '../components/message/BlueskyRecord'
 import { MessageSkeleton } from '../components/message/MessageSkeleton'
+import { SubjectMuteGate } from '../components/message/MuteGate'
+import { bskyPostSubject } from '../lib/muteSubject'
 import { MdRepeat } from 'react-icons/md'
 
 interface Props {
     person: BskyProfile
+}
+
+// フィードの1件。ミュートで行ごと消せるよう、余白・リポストの見出し・区切り線も枠の側に含める
+const FeedRow = (props: { item: BskyFeedItem; repostedBy: string }) => {
+    const { t } = useTranslation('', { keyPrefix: 'views.bskyPerson' })
+    const { item } = props
+
+    const frame = (inner: ReactNode): ReactNode => (
+        <>
+            <div style={{ padding: `0 ${CssVar.space(2)}` }}>
+                {item.reason?.$type === 'app.bsky.feed.defs#reasonRepost' && (
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: CssVar.space(1),
+                            opacity: 0.7
+                        }}
+                    >
+                        <MdRepeat size={14} />
+                        <Text variant="caption">{t('reposted', { name: props.repostedBy })}</Text>
+                    </div>
+                )}
+                {inner}
+            </div>
+            <Divider />
+        </>
+    )
+
+    return (
+        <SubjectMuteGate subject={bskyPostSubject(item.post)} frame={frame}>
+            <BlueskyRecord atUri={item.post.uri} post={item.post} />
+        </SubjectMuteGate>
+    )
 }
 
 export const BskyPerson = ({ person }: Props) => {
@@ -261,27 +298,11 @@ export const BskyPerson = ({ person }: Props) => {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <Divider />
                         {items.map((item, i) => (
-                            <Fragment key={`${i}:${item.post.uri}`}>
-                                <div style={{ padding: `0 ${CssVar.space(2)}` }}>
-                                    {item.reason?.$type === 'app.bsky.feed.defs#reasonRepost' && (
-                                        <div
-                                            style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                gap: CssVar.space(1),
-                                                opacity: 0.7
-                                            }}
-                                        >
-                                            <MdRepeat size={14} />
-                                            <Text variant="caption">
-                                                {t('reposted', { name: person.displayName || person.handle })}
-                                            </Text>
-                                        </div>
-                                    )}
-                                    <BlueskyRecord atUri={item.post.uri} post={item.post} />
-                                </div>
-                                <Divider />
-                            </Fragment>
+                            <FeedRow
+                                key={`${i}:${item.post.uri}`}
+                                item={item}
+                                repostedBy={person.displayName || person.handle}
+                            />
                         ))}
                         {feedState === 'loading' && (
                             <div style={{ padding: `0 ${CssVar.space(2)}` }}>

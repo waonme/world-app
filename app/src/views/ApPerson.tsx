@@ -4,7 +4,8 @@ import { MfmRenderer } from '../components/MfmRenderer'
 import { type EmojiLite } from '../components/CfmRenderer'
 import { useNavigation } from '../contexts/Navigation'
 import { openUrl } from '@tauri-apps/plugin-opener'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useClient } from '../contexts/Client'
 import type { Document } from '@concrnt/client'
@@ -15,6 +16,8 @@ import { ApObject, apFollowKey, resolveApObject } from '../utils/activitypub'
 import { useMediaProxy } from '../contexts/MediaProxy'
 import { ActivitypubNote } from '../components/message/ActivitypubNote'
 import { MessageSkeleton } from '../components/message/MessageSkeleton'
+import { SubjectMuteGate } from '../components/message/MuteGate'
+import { apSubject, keyedSubject } from '../lib/muteSubject'
 import { MdRepeat } from 'react-icons/md'
 
 interface Props {
@@ -25,6 +28,44 @@ interface OutboxItem {
     noteURL: string
     actorURL?: string
     boost: boolean
+}
+
+// アウトボックスの1件。ミュートで行ごと消せるよう、余白・ブーストの見出し・区切り線も枠の側に含める
+const OutboxRow = (props: { item: OutboxItem; boostedBy: string }) => {
+    const { t } = useTranslation('', { keyPrefix: 'views.apPerson' })
+    const { client } = useClient()
+    const { noteURL, actorURL, boost } = props.item
+    const subject = keyedSubject(`ap:${noteURL}|${actorURL ?? ''}`, () => apSubject(client, noteURL, actorURL))
+
+    const frame = (inner: ReactNode): ReactNode => (
+        <>
+            <div style={{ padding: `0 ${CssVar.space(2)}` }}>
+                {boost && (
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: CssVar.space(1),
+                            opacity: 0.7
+                        }}
+                    >
+                        <MdRepeat size={14} />
+                        <Text variant="caption">{t('boosted', { name: props.boostedBy })}</Text>
+                    </div>
+                )}
+                {inner}
+            </div>
+            <Divider />
+        </>
+    )
+
+    return (
+        <Suspense fallback={frame(<MessageSkeleton />)}>
+            <SubjectMuteGate subject={subject} frame={frame}>
+                <ActivitypubNote actorURL={actorURL} noteURL={noteURL} />
+            </SubjectMuteGate>
+        </Suspense>
+    )
 }
 
 export const ApPerson = ({ person }: Props) => {
@@ -361,29 +402,11 @@ export const ApPerson = ({ person }: Props) => {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <Divider />
                     {items.map((item, i) => (
-                        <Fragment key={`${i}:${item.noteURL}`}>
-                            <div style={{ padding: `0 ${CssVar.space(2)}` }}>
-                                {item.boost && (
-                                    <div
-                                        style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: CssVar.space(1),
-                                            opacity: 0.7
-                                        }}
-                                    >
-                                        <MdRepeat size={14} />
-                                        <Text variant="caption">
-                                            {t('boosted', {
-                                                name: person.name || person.preferredUsername || 'Anonymous'
-                                            })}
-                                        </Text>
-                                    </div>
-                                )}
-                                <ActivitypubNote actorURL={item.actorURL} noteURL={item.noteURL} />
-                            </div>
-                            <Divider />
-                        </Fragment>
+                        <OutboxRow
+                            key={`${i}:${item.noteURL}`}
+                            item={item}
+                            boostedBy={person.name || person.preferredUsername || 'Anonymous'}
+                        />
                     ))}
                     {outboxState === 'loading' && (
                         <div style={{ padding: `0 ${CssVar.space(2)}` }}>

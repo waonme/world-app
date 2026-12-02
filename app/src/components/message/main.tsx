@@ -1,10 +1,8 @@
 import type { ReactNode } from 'react'
-import { createContext, use, useContext, useState } from 'react'
+import { createContext, use, useContext } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button, CssVar, Text } from '@concrnt/ui'
 
 import { useClient } from '../../contexts/Client'
-import { usePreference } from '../../contexts/Preference'
 import type { ApNoteSchema, AtprotoRecordSchema, Message, RerouteMessageSchema } from '@concrnt/worldlib'
 import { Schemas } from '@concrnt/worldlib'
 import { MarkdownMessage } from './MarkdownMessage'
@@ -44,51 +42,21 @@ interface Props {
 // ネストしたMessageContainer(リプライ/リルート先)も同じContextを見るので、同梱分は0往復で描ける
 export const MessageSnapshotContext = createContext<Map<string, Message<any>> | undefined>(undefined)
 
-// ミュートしたユーザーの投稿を折りたたむ範囲。タイムラインが提供し、プロフィールや個別投稿ページでは提供しない
-export const MuteFilterContext = createContext(false)
-
-export const MessageContainer = (props: Props): ReactNode | null => {
+// 投稿を解決する。静的タイムラインの同梱コンテンツ(content)・起動時スナップショット・通常の取得の順。
+// 一覧の行はMessageMuteGateが同じ投稿を先に解決して、ミュートを判定してから描く
+export const useResolvedMessage = (props: Pick<Props, 'uri' | 'source' | 'hint' | 'content'>): Message<any> | null => {
     const { client } = useClient()
-    const { t } = useTranslation('', { keyPrefix: 'components.renderError' })
-    const { t: tm } = useTranslation('', { keyPrefix: 'components.mutedMessage' })
-    const muteFilter = useContext(MuteFilterContext)
-    const [mutedUsers] = usePreference('mutedUsers')
-    const [revealed, setRevealed] = useState(false)
-
     const sourceDomain = props.source ? new URL(props.source).hostname : undefined
     const hint = props.hint ?? sourceDomain
     const snapshot = useContext(MessageSnapshotContext)?.get(props.uri ?? '')
-    const message = props.content
-        ? JSON.parse(props.content)
-        : (snapshot ?? use(client.getMessage<any>(props.uri!, hint)))
+    return props.content ? JSON.parse(props.content) : (snapshot ?? use(client.getMessage<any>(props.uri!, hint)))
+}
+
+export const MessageContainer = (props: Props): ReactNode | null => {
+    const { t } = useTranslation('', { keyPrefix: 'components.renderError' })
+    const message = useResolvedMessage(props)
 
     if (!message) return <div>Message not found</div>
-
-    if (muteFilter && !revealed && mutedUsers.includes(message.author)) {
-        return (
-            <div
-                style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: `${CssVar.space(1)} 0`
-                }}
-            >
-                <Text variant="caption" style={{ color: CssVar.contentTextDim }}>
-                    {tm('title')}
-                </Text>
-                <Button
-                    variant="text"
-                    onClick={(e) => {
-                        e.stopPropagation()
-                        setRevealed(true)
-                    }}
-                >
-                    {tm('show')}
-                </Button>
-            </div>
-        )
-    }
 
     if (props.oneline) {
         if (message.schema === Schemas.apNote) {

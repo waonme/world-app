@@ -2,6 +2,9 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'r
 import { useTranslation } from 'react-i18next'
 import type { ScrollViewProps } from '../types/ScrollView'
 import { useClient } from '../contexts/Client'
+import { useMute } from '../contexts/Mute'
+import type { MuteSubject } from '../lib/mute'
+import { messageSubject } from '../lib/muteSubject'
 import type { QueryTimelineReader } from '@concrnt/client'
 import type { Client, MediaMessageSchema } from '@concrnt/worldlib'
 import { CssVar } from '../types/Theme'
@@ -23,6 +26,8 @@ interface GridItem {
     // 元投稿内での位置と件数(ビューアの投稿内インジケーター用)
     postMediaIndex: number
     postMediaCount: number
+    // ミュート判定用。ミュートの登録が変わったら、取得済みの分も判定し直して出し入れする
+    subject: MuteSubject
 }
 
 interface Props extends ScrollViewProps {
@@ -75,9 +80,23 @@ const MediaGridTimelineInner = (props: Props) => {
     const initializedRef = useRef<Client | undefined>(undefined)
     const [loading, setLoading] = useState(true)
     const [hasMoreData, setHasMoreData] = useState<boolean>(false)
+    // 表示するタイル(ミュート対象を除いたもの)。取得済みの全タイルはallItemsRefに持つ
     const [items, setItems] = useState<GridItem[]>([])
+    const allItemsRef = useRef<GridItem[]>([])
     // ビューアの getMedia から同期的に参照するため、state と同じ内容を常に持つ
     const itemsRef = useRef<GridItem[]>([])
+    const { decide } = useMute()
+    const decideRef = useRef(decide)
+    // ミュート判定を通した結果を表示用に反映する。hardもsoftも畳む枠のないグリッドでは出さない
+    const publish = useCallback((all: GridItem[]) => {
+        allItemsRef.current = all
+        itemsRef.current = all.filter((item) => decideRef.current(item.subject) === 'none')
+        setItems(itemsRef.current)
+    }, [])
+    useEffect(() => {
+        decideRef.current = decide
+        publish(allItemsRef.current)
+    }, [decide, publish])
     const hasMoreDataRef = useRef(false)
     // 進行中の追い読み。スクロールとビューアの loadMore が同時に来ても1回にまとめる
     const readMorePromiseRef = useRef<Promise<boolean> | null>(null)
@@ -98,13 +117,15 @@ const MediaGridTimelineInner = (props: Props) => {
             newItems.map(async (item) => {
                 if (!item.href) return null
                 const hint = item.source ? new URL(item.source).hostname : undefined
-                return client.getMessage<MediaMessageSchema>(item.href, hint).catch(() => null)
+                const msg = await client.getMessage<MediaMessageSchema>(item.href, hint).catch(() => null)
+                return msg && { msg, subject: await messageSubject(client, msg) }
             })
         )
 
         const result: GridItem[] = []
-        for (const msg of resolved) {
-            if (!msg) continue
+        for (const entry of resolved) {
+            if (!entry) continue
+            const { msg, subject } = entry
             const medias = msg.value?.medias
             // schemaで絞り込み済みだが、壊れたdocumentは表示から落とす
             if (!Array.isArray(medias)) continue
@@ -114,7 +135,8 @@ const MediaGridTimelineInner = (props: Props) => {
                     media,
                     messageURI: msg.uri,
                     postMediaIndex: index,
-                    postMediaCount: medias.length
+                    postMediaCount: medias.length,
+                    subject
                 })
             })
         }
@@ -137,8 +159,7 @@ const MediaGridTimelineInner = (props: Props) => {
                 iter.current = 0
                 const newItems = await collectMedias()
                 if (readerRef.current !== t) return
-                itemsRef.current = newItems
-                setItems(newItems)
+                publish(newItems)
             })
             .catch((err) => {
                 console.error('Failed to initialize media timeline:', err)
@@ -148,7 +169,7 @@ const MediaGridTimelineInner = (props: Props) => {
                 loadingRef.current = false
                 setLoading(false)
             })
-    }, [client, target, collectMedias])
+    }, [client, target, collectMedias, publish])
 
     const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -167,20 +188,17 @@ const MediaGridTimelineInner = (props: Props) => {
         setIsFetching(true)
         try {
             iter.current = 0
-            itemsRef.current = []
-            setItems([])
+            publish([])
             const hasMore = await readerRef.current.reload()
             hasMoreDataRef.current = hasMore
             setHasMoreData(hasMore)
-            const newItems = await collectMedias()
-            itemsRef.current = newItems
-            setItems(newItems)
+            publish(await collectMedias())
             // ユーザーにリフレッシュのフィードバックを見せるための短い待機
             await new Promise((resolve) => setTimeout(resolve, 500))
         } finally {
             setIsFetching(false)
         }
-    }, [collectMedias])
+    }, [collectMedias, publish])
 
     // 追い読み(スクロール末尾とビューアの「次へ」で共用)。続きがあり得るなら true を返す
     const loadMore = useCallback((): Promise<boolean> => {
@@ -195,10 +213,7 @@ const MediaGridTimelineInner = (props: Props) => {
                 hasMoreDataRef.current = hasMore
                 setHasMoreData(hasMore)
                 return collectMedias().then((newItems) => {
-                    if (newItems.length > 0) {
-                        itemsRef.current = [...itemsRef.current, ...newItems]
-                        setItems(itemsRef.current)
-                    }
+                    if (newItems.length > 0) publish([...allItemsRef.current, ...newItems])
                     return hasMore
                 })
             })
@@ -213,7 +228,7 @@ const MediaGridTimelineInner = (props: Props) => {
             })
         readMorePromiseRef.current = promise
         return promise
-    }, [collectMedias])
+    }, [collectMedias, publish])
 
     useEffect(() => {
         const el = scrollRef.current

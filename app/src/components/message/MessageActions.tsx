@@ -6,6 +6,8 @@ import type { LikeAssociationSchema } from '@concrnt/worldlib'
 import { Association, Schemas, postPath, type Message, type RerouteMessageSchema } from '@concrnt/worldlib'
 import { useClient } from '../../contexts/Client'
 import { useComposer } from '../../contexts/Composer'
+import { useMute } from '../../contexts/Mute'
+import { muteUserIdOf } from '../../lib/muteSubject'
 import { usePostContext } from '../../contexts/PostContext'
 import { useHaptics } from '../../contexts/Haptics'
 import { startTransition, useOptimistic, useState } from 'react'
@@ -56,6 +58,14 @@ export const MessageActions = (props: Props) => {
     const emojiPicker = useEmojiPicker()
     const qt = useQueryTimelineContext()
     const { push } = useStack()
+    const { rules: muteRules, addUser: muteUser, removeUser: unmuteUser, addIcon, removeIcon, isIconMuted } = useMute()
+    // 自分の投稿以外で、投稿者を識別できるときだけミュートの項目を出す。
+    // アイコンはこの投稿で実際に描かれる画像(authorProfile)なので、ブリッジ経由のものは対象にしない
+    const muteTarget = props.message.author === client.ccid ? undefined : muteUserIdOf(props.message)
+    const isMuting = muteTarget !== undefined && muteRules.users.some((rule) => rule.id === muteTarget)
+    const authorAvatar = props.message.authorProfile?.avatar
+    const iconTarget = muteTarget === props.message.author ? authorAvatar : undefined
+    const isIconMuting = iconTarget !== undefined && isIconMuted(props.message.author, iconTarget)
     const messageHref = props.message.key ?? props.message.uri
     // 本文の翻訳(翻訳APIが無い環境ではGoogle翻訳を外部で開く)。状態は本文側(TranslatableBody)と共有
     const messageTranslation = useMessageTranslation()
@@ -351,6 +361,34 @@ export const MessageActions = (props: Props) => {
                             <Text>{t('unpublishFrom', { name: candidate.name })}</Text>
                         </ListItem>
                     )),
+                    ...(muteTarget
+                        ? [
+                              <ListItem
+                                  key="muteUser"
+                                  onClick={() => {
+                                      if (isMuting) unmuteUser(muteTarget)
+                                      else muteUser(muteTarget, 'hard', null)
+                                      setMenuOpen(false)
+                                  }}
+                              >
+                                  <Text>{isMuting ? t('unmuteUser') : t('muteUser')}</Text>
+                              </ListItem>
+                          ]
+                        : []),
+                    ...(iconTarget
+                        ? [
+                              <ListItem
+                                  key="muteIcon"
+                                  onClick={() => {
+                                      if (isIconMuting) removeIcon(props.message.author, iconTarget)
+                                      else addIcon(props.message.author, iconTarget, null)
+                                      setMenuOpen(false)
+                                  }}
+                              >
+                                  <Text>{isIconMuting ? t('unmuteIcon') : t('muteIcon')}</Text>
+                              </ListItem>
+                          ]
+                        : []),
                     <ListItem key="abuse" onClick={() => setReportOpen(true)}>
                         {t('report')}
                     </ListItem>,

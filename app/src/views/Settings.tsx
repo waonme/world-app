@@ -12,7 +12,7 @@ import { IntegrationSettingsView } from './IntegrationSettings'
 import { NotificationSettingsView } from './NotificationSettings'
 import { MediaSettingsView } from './MediaSettings'
 import { ListsView } from './Lists'
-import { MutedUsersView } from './MutedUsers'
+import { MuteSettingsView } from './MuteSettings'
 import { InvitationSettingsView } from './InvitationSettings'
 import {
     MdBadge,
@@ -107,9 +107,9 @@ export const SettingsView = () => {
                     <ListItem
                         startIcon={<MdVolumeOff size={24} />}
                         endIcon={<MdChevronRight size={24} />}
-                        onClick={() => stack.push(<MutedUsersView />)}
+                        onClick={() => stack.push(<MuteSettingsView />)}
                     >
-                        {t('mutedUsers')}
+                        {t('mute')}
                     </ListItem>
                     <ListItem
                         startIcon={<MdGroupAdd size={24} />}

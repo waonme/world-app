@@ -1,8 +1,6 @@
 import {
     Fragment,
-    memo,
     startTransition,
-    Suspense,
     useCallback,
     useEffect,
     useImperativeHandle,
@@ -15,17 +13,17 @@ import type { Client } from '@concrnt/worldlib'
 import { isStaticTimelineURI } from '@concrnt/worldlib'
 import type { ScrollViewProps } from '../types/ScrollView'
 import { useClient } from '../contexts/Client'
-import { usePreference } from '../contexts/Preference'
+import { useMute } from '../contexts/Mute'
+import { messageSubject } from '../lib/muteSubject'
 import { useDomainStatus } from '../hooks/useDomainStatus'
-import type { ChunklineItem, TimelineItemWithUpdate, TimelineReader } from '@concrnt/client'
+import type { ChunklineItem, TimelineReader } from '@concrnt/client'
 import type { TimelineSnapshot } from '../lib/timelineSnapshot'
-import { MessageContainer, MessageSnapshotContext, MuteFilterContext } from './message'
+import { MessageSnapshotContext } from './message'
+import { TimelineCell } from './message/TimelineCell'
 import { QueryTimelineContext } from './QueryTimeline'
 import { Avatar, CssVar, Divider } from '@concrnt/ui'
-import { ErrorBoundary } from 'react-error-boundary'
 import { PullToRefresh } from './PullToRefresh'
 import { MessageSkeleton } from './message/MessageSkeleton'
-import { RenderError } from './message/RenderError'
 import { Loading } from './message/Loading'
 import { MdArrowUpward } from 'react-icons/md'
 
@@ -116,11 +114,11 @@ const RealtimeTimelineInner = (props: Props & { hostOverride?: string }) => {
         onHeadChangeRef.current = props.onHeadChange
     }, [props.onHeadChange])
     // 変えても購読(readerのeffect)を作り直さないようrefで読む
-    const [mutedUsers] = usePreference('mutedUsers')
-    const mutedUsersRef = useRef(mutedUsers)
+    const { decide } = useMute()
+    const decideRef = useRef(decide)
     useEffect(() => {
-        mutedUsersRef.current = mutedUsers
-    }, [mutedUsers])
+        decideRef.current = decide
+    }, [decide])
 
     const loadingRef = useRef(true)
     const fillDelayRef = useRef(FILL_DELAY_MIN)
@@ -204,17 +202,21 @@ const RealtimeTimelineInner = (props: Props & { hostOverride?: string }) => {
             if (!t.haltUpdate) return
             if (!item.href) return
 
-            void client.getMessage(item.href, item.source ? new URL(item.source).hostname : undefined).then((msg) => {
-                if (readerRef.current !== t) return
-                if (!msg) return
-                if (mutedUsersRef.current.includes(msg.author)) return
-                const icon = msg.authorProfile?.avatar
-                if (!icon) return
-                setNewArrivals((prev) => {
-                    if (prev.find((e) => e.src === icon)) return prev
-                    return [{ id: item.href!, author: msg.author, src: icon }, ...prev]
+            void client
+                .getMessage(item.href, item.source ? new URL(item.source).hostname : undefined)
+                .then(async (msg) => {
+                    if (!msg) return
+                    const subject = await messageSubject(client, msg)
+                    if (readerRef.current !== t) return
+                    // ミュート対象の新着(畳まれる分も)はバッジに出さない
+                    if (decideRef.current(subject) !== 'none') return
+                    const icon = msg.authorProfile?.avatar
+                    if (!icon) return
+                    setNewArrivals((prev) => {
+                        if (prev.find((e) => e.src === icon)) return prev
+                        return [{ id: item.href!, author: msg.author, src: icon }, ...prev]
+                    })
                 })
-            })
         }
 
         if (resumable) {
@@ -424,16 +426,14 @@ const RealtimeTimelineInner = (props: Props & { hostOverride?: string }) => {
                         ))}
                     <QueryTimelineContext.Provider value={queryTimeline}>
                         <MessageSnapshotContext.Provider value={snapshot?.messages}>
-                            <MuteFilterContext.Provider value={true}>
-                                {(seededItems ?? readerRef.current?.body ?? []).map((item, i) => (
-                                    // 静的タイムラインの同梱コンテンツはhrefを持たないので、時刻+位置で代用する
-                                    <Cell
-                                        key={item.href ?? `content:${item.timestamp.getTime()}:${i}`}
-                                        item={item}
-                                        lastUpdate={item.lastUpdate?.getTime() ?? 0}
-                                    />
-                                ))}
-                            </MuteFilterContext.Provider>
+                            {(seededItems ?? readerRef.current?.body ?? []).map((item, i) => (
+                                // 静的タイムラインの同梱コンテンツはhrefを持たないので、時刻+位置で代用する
+                                <TimelineCell
+                                    key={item.href ?? `content:${item.timestamp.getTime()}:${i}`}
+                                    item={item}
+                                    lastUpdate={item.lastUpdate?.getTime() ?? 0}
+                                />
+                            ))}
                         </MessageSnapshotContext.Provider>
                     </QueryTimelineContext.Provider>
                     {loading && <Loading message={'Loading...'} />}
@@ -538,33 +538,3 @@ const RealtimeTimelineInner = (props: Props & { hostOverride?: string }) => {
         </PullToRefresh>
     )
 }
-
-interface CellProps {
-    item: TimelineItemWithUpdate
-    lastUpdate: number
-}
-
-const Cell = memo<CellProps>(({ item }: CellProps) => {
-    return (
-        <>
-            <ErrorBoundary FallbackComponent={RenderError}>
-                <div
-                    style={{
-                        padding: `0 ${CssVar.space(2)}`,
-                        contentVisibility: 'auto',
-                        containIntrinsicSize: 'auto 120px',
-                        // スキップ中(画面外・Activity復帰直後)の行がflexで縮むと、Chromium系では復帰時に
-                        // 内容高が画面に満たずスクロール位置が0にクランプされる
-                        flexShrink: 0
-                    }}
-                >
-                    <Suspense key={item.href ?? 'content'} fallback={<MessageSkeleton />}>
-                        <MessageContainer uri={item.href} source={item.source} content={item.content} />
-                    </Suspense>
-                </div>
-            </ErrorBoundary>
-            <Divider inset />
-        </>
-    )
-})
-Cell.displayName = 'RealtimeTimelineCell'

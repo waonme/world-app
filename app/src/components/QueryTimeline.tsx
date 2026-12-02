@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react'
 import {
     createContext,
-    memo,
-    Suspense,
     useCallback,
     useContext,
     useEffect,
@@ -16,13 +14,9 @@ import type { Client } from '@concrnt/worldlib'
 import type { ScrollViewProps } from '../types/ScrollView'
 import { useClient } from '../contexts/Client'
 import { useDomainStatus } from '../hooks/useDomainStatus'
-import type { ChunklineItem, QueryTimelineReader } from '@concrnt/client'
+import type { QueryTimelineReader } from '@concrnt/client'
 import { ServerOfflineError } from '@concrnt/client'
-import { MessageContainer } from './message'
-import { CssVar, Divider } from '@concrnt/ui'
-import { ErrorBoundary } from 'react-error-boundary'
-import { RenderError } from './message/RenderError'
-import { MessageSkeleton } from './message/MessageSkeleton'
+import { TimelineCell } from './message/TimelineCell'
 import { Loading } from './message/Loading'
 import { PullToRefresh } from './PullToRefresh'
 
@@ -225,7 +219,7 @@ const QueryTimelineInner = (props: Props) => {
                 {props.header}
                 <QueryTimelineContext.Provider value={queryTimeline}>
                     {readerRef.current?.body.map((item) => (
-                        <Cell
+                        <TimelineCell
                             key={item.timestamp.getTime() ?? item.href}
                             item={item}
                             lastUpdate={item.lastUpdate?.getTime() ?? 0}
@@ -253,33 +247,3 @@ const QueryTimelineInner = (props: Props) => {
         </PullToRefresh>
     )
 }
-
-interface CellProps {
-    item: ChunklineItem
-    lastUpdate: number
-}
-
-const Cell = memo<CellProps>(({ item }: CellProps) => {
-    return (
-        <>
-            <ErrorBoundary FallbackComponent={RenderError}>
-                <div
-                    style={{
-                        padding: `0 ${CssVar.space(2)}`,
-                        contentVisibility: 'auto',
-                        containIntrinsicSize: 'auto 120px',
-                        // スキップ中(画面外・Activity復帰直後)の行がflexで縮むと、Chromium系では復帰時に
-                        // 内容高が画面に満たずスクロール位置が0にクランプされる
-                        flexShrink: 0
-                    }}
-                >
-                    <Suspense key={item.timestamp.getTime() ?? item.href} fallback={<MessageSkeleton />}>
-                        <MessageContainer uri={item.href} source={item.source} />
-                    </Suspense>
-                </div>
-            </ErrorBoundary>
-            <Divider inset />
-        </>
-    )
-})
-Cell.displayName = 'QueryTimelineCell'

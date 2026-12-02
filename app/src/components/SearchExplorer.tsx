@@ -1,4 +1,5 @@
-import { Fragment, Suspense, useDeferredValue, useMemo, useRef, useState, useTransition } from 'react'
+import type { ReactNode } from 'react'
+import { Suspense, useDeferredValue, useMemo, useRef, useState, useTransition } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
     Text,
@@ -33,6 +34,7 @@ import { useClient } from '../contexts/Client'
 import { MessageContainer } from './message'
 import { RenderError } from './message/RenderError'
 import { MessageSkeleton } from './message/MessageSkeleton'
+import { MessageMuteGate } from './message/MuteGate'
 
 // Crawler API base URL
 // https://github.com/concrnt/crawler
@@ -597,6 +599,14 @@ const LoadMoreButton = (props: { visible: boolean; disabled: boolean; onClick: (
     )
 }
 
+// 検索結果の1件の枠。ミュートで行ごと消せるよう、区切り線も枠の側に含める
+const searchRow = (inner: ReactNode): ReactNode => (
+    <>
+        {inner}
+        <Divider />
+    </>
+)
+
 const PostResults = (props: ResultsProps) => {
     const { t } = useTranslation('', { keyPrefix: 'components.searchExplorer' })
     const { result, hasMore, isPending, loadMore } = useSearchResults('posts', props)
@@ -629,14 +639,13 @@ const PostResults = (props: ResultsProps) => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <Divider />
                 {result.hits.map((hit) => (
-                    <Fragment key={hit.id}>
-                        <ErrorBoundary FallbackComponent={RenderError}>
-                            <Suspense fallback={<MessageSkeleton />}>
+                    <ErrorBoundary key={hit.id} fallbackRender={(props) => searchRow(<RenderError {...props} />)}>
+                        <Suspense fallback={searchRow(<MessageSkeleton />)}>
+                            <MessageMuteGate uri={hit.cckv} hint={hit.sourceServer} frame={searchRow}>
                                 <MessageContainer uri={hit.cckv} hint={hit.sourceServer} />
-                            </Suspense>
-                        </ErrorBoundary>
-                        <Divider />
-                    </Fragment>
+                            </MessageMuteGate>
+                        </Suspense>
+                    </ErrorBoundary>
                 ))}
             </div>
             <LoadMoreButton visible={hasMore} disabled={isPending} onClick={loadMore} />

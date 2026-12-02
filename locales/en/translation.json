@@ -51,7 +51,7 @@
                 "branch": "Branch",
                 "commit": "Commit"
             },
-            "mutedUsers": "Muted users",
+            "mute": "Mute",
             "invitation": "Invitations"
         },
         "displaySettings": {
@@ -321,7 +321,9 @@
             "links": "Links",
             "closeQrCode": "Close",
             "mute": "Mute",
-            "unmute": "Unmute"
+            "unmute": "Unmute",
+            "muteIcon": "Mute icon",
+            "unmuteIcon": "Unmute icon"
         },
         "explorer": {
             "createCommunity": "Create Community",
@@ -571,9 +573,89 @@
             "createFailed": "Failed to create the list. Please try again.",
             "pinFailed": "The list was created, but pinning failed. You can pin it later from the list."
         },
-        "mutedUsers": {
-            "title": "Muted users",
-            "empty": "No muted users"
+        "muteSettings": {
+            "title": "Mute",
+            "localOnly": "Mute settings are stored only on this device and are never shared with your other devices or anyone else. Notifications still arrive for muted users and words.",
+            "delete": "Delete",
+            "strength": {
+                "soft": "Collapse",
+                "hard": "Hide",
+                "change": "Change strength",
+                "softDescription": "Collapse into one line (tap to show)",
+                "hardDescription": "Hide completely, leaving no trace"
+            },
+            "expiry": {
+                "never": "No expiry",
+                "day": "1 day",
+                "week": "1 week",
+                "month": "1 month",
+                "until": "Until {{date}}",
+                "change": "Change expiry (counted from now)"
+            },
+            "users": {
+                "title": "Users",
+                "empty": "No muted users",
+                "idPlaceholder": "User ID (ccid, ActivityPub URL, or Bluesky DID)",
+                "add": "Add"
+            },
+            "words": {
+                "title": "Words",
+                "empty": "No muted words",
+                "placeholder": "Word in the post body (case-insensitive)",
+                "add": "Add"
+            },
+            "icons": {
+                "title": "Icons",
+                "empty": "No muted icons",
+                "noIcon": "This user has no icon"
+            },
+            "transfer": {
+                "title": "Export and import",
+                "export": "Export",
+                "import": "Import"
+            },
+            "export": {
+                "title": "Export",
+                "description": "Exports your active mutes as JSON. Expired ones are not included.",
+                "copy": "Copy",
+                "copied": "Copied",
+                "share": "Share"
+            },
+            "import": {
+                "title": "Import",
+                "mode": {
+                    "json": "JSON",
+                    "lines": "Word list"
+                },
+                "jsonDescription": "Paste exported JSON. It is merged into your existing mutes, never replacing them.",
+                "linesDescription": "Paste one word per line. The strength and expiry chosen below apply to every line.",
+                "jsonPlaceholder": "{ \"format\": \"arakoshi-mute\", \"version\": 1, ... }",
+                "linesPlaceholder": "One word per line",
+                "run": "Import",
+                "imported": "Imported {{count}} item(s)",
+                "expiredSkipped": "Skipped {{count}} expired item(s)",
+                "problems": "{{count}} item(s) could not be imported",
+                "section": {
+                    "words": "Words",
+                    "users": "Users",
+                    "icons": "Icons"
+                },
+                "error": {
+                    "not-json": "Could not read it as JSON. Nothing was changed",
+                    "not-object": "Not a JSON object. Nothing was changed",
+                    "wrong-format": "Not the arakoshi-mute format. Nothing was changed",
+                    "unsupported-version": "Unsupported version. Nothing was changed",
+                    "bad-section": "words / users / icons must be arrays. Nothing was changed"
+                },
+                "reason": {
+                    "not-object": "not an object",
+                    "bad-text": "invalid word",
+                    "bad-id": "invalid ID",
+                    "bad-icon": "invalid icon",
+                    "bad-strength": "strength must be soft or hard",
+                    "bad-expires": "invalid expiry (e.g. 2026-12-09T15:00+09:00 or null)"
+                }
+            }
         },
         "invitationSettings": {
             "title": "Invitations",
@@ -705,7 +787,11 @@
             "confirmUnpublish": "Remove from timeline",
             "confirmUnpublishDescription": "Remove this post from {{name}}? The post itself will not be deleted.",
             "unpublish": "Remove",
-            "homeTimeline": "Home"
+            "homeTimeline": "Home",
+            "muteUser": "Mute this user",
+            "unmuteUser": "Unmute this user",
+            "muteIcon": "Mute icon",
+            "unmuteIcon": "Unmute icon"
         },
         "collapsibleBody": {
             "showMore": "Show more"
@@ -1035,7 +1121,7 @@
             "unknownWords": "Some words are not in the word list (word {{positions}}). Please check the spelling."
         },
         "mutedMessage": {
-            "title": "Post from a muted user",
+            "title": "Muted post",
             "show": "Show"
         }
     },

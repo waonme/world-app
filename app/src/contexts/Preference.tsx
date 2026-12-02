@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { usePersistent } from '../hooks/usePersistent'
 import { useClient } from './Client'
+import { useMute } from './Mute'
+import type { Client } from '@concrnt/worldlib'
 import { semantics } from '@concrnt/worldlib'
 
 export const fontSizes = ['small', 'medium', 'large'] as const
@@ -24,9 +26,36 @@ export interface Preference {
     unreadBadgeEnabled: boolean
     // プロフィール名 -> リストURIの並び順
     listOrder?: Record<string, string[]>
-    // ミュートしたユーザーのccid
-    mutedUsers: string[]
 }
+
+// 過去のバージョンが保存・同期していたフィールド。ミュートは端末内だけに置く(contexts/Mute.tsx)ようになり、
+// mutedUsersはここから取り込んで取り除く。cckvへは決して書き戻さない
+interface LegacyPreference {
+    mutedUsers?: unknown
+}
+
+const withoutLegacy = <T extends object>(pref: T & LegacyPreference): T => {
+    const { mutedUsers: _mutedUsers, ...rest } = pref
+    return rest as T
+}
+
+// 設定ドキュメントをcckvへ書く。ミュートの登録を設定に混ぜて公開しないよう、旧mutedUsersが残っていても落とす
+const commitSettings = (client: Client, value: Preference & LegacyPreference): Promise<unknown> =>
+    client.api.commit({
+        kind: 'record' as const,
+        key: semantics.settings(client.ccid),
+        author: client.ccid,
+        schema: 'https://schemas.concrnt.net/utils/settings',
+        value: withoutLegacy(value),
+        createdAt: new Date(),
+        policy: {
+            entries: [
+                {
+                    url: 'https://policy.concrnt.world/private.json'
+                }
+            ]
+        }
+    })
 
 export const defaultPreference: Preference = {
     themeName: 'blue',
@@ -35,8 +64,7 @@ export const defaultPreference: Preference = {
     developerMode: false,
     hapticsEnabled: true,
     unreadBadgeEnabled: true,
-    listOrder: {},
-    mutedUsers: []
+    listOrder: {}
 }
 
 interface PreferenceState {
@@ -57,7 +85,20 @@ interface PreferenceProviderProps {
 
 export const PreferenceProvider = (props: PreferenceProviderProps): ReactNode => {
     const { client } = useClient()
-    const [pref, setPref] = usePersistent<Preference>(`preference`, defaultPreference)
+    const [pref, setPref] = usePersistent<Preference & LegacyPreference>(`preference`, defaultPreference)
+    const { importLegacyUsers } = useMute()
+    // 読み込みeffectが再実行されないよう、最新の関数をrefで読む
+    const importLegacyUsersRef = useRef(importLegacyUsers)
+    useEffect(() => {
+        importLegacyUsersRef.current = importLegacyUsers
+    }, [importLegacyUsers])
+
+    // この端末に残っている旧mutedUsersをミュートへ移し、設定からは取り除く(描画前に済ませ、一瞬も見えないようにする)
+    useLayoutEffect(() => {
+        if (pref.mutedUsers === undefined) return
+        if (Array.isArray(pref.mutedUsers)) importLegacyUsers(pref.mutedUsers)
+        setPref((old) => withoutLegacy(old))
+    }, [pref.mutedUsers, importLegacyUsers, setPref])
 
     // 別端末での設定変更を取り込む同期チャンネル。localStorageが真のソースで即時表示は
     // 既に効いているため、cckvはno-cacheで読み、起動時とアプリ復帰時に取り込む
@@ -79,11 +120,20 @@ export const PreferenceProvider = (props: PreferenceProviderProps): ReactNode =>
                     if (!doc) return
                     const data = doc.value
                     if (!data) return
-                    const { customThemes: _legacyCustomThemes, ...settings } = data as Preference & {
-                        customThemes?: unknown
+                    const {
+                        customThemes: _legacyCustomThemes,
+                        mutedUsers: legacyMutedUsers,
+                        ...settings
+                    } = data as Preference & LegacyPreference & { customThemes?: unknown }
+                    if (legacyMutedUsers !== undefined) {
+                        // 同期されていた旧mutedUsersを端末内のミュートへ移し、公開されている分もcckvから取り除く
+                        if (Array.isArray(legacyMutedUsers)) importLegacyUsersRef.current(legacyMutedUsers)
+                        void commitSettings(client, data).catch((e) => {
+                            console.error('Failed to remove muted users from cckv settings', e)
+                        })
                     }
                     setPref((old) => ({
-                        ...old,
+                        ...withoutLegacy(old),
                         ...settings
                     }))
                 })
@@ -143,27 +193,11 @@ export function usePreference<K extends keyof Preference>(
                 setPreference({ ...preference })
             }
 
-            const document = {
-                kind: 'record' as const,
-                key: semantics.settings(client.ccid),
-                author: client.ccid,
-                schema: 'https://schemas.concrnt.net/utils/settings',
-                value: preference,
-                createdAt: new Date(),
-                policy: {
-                    entries: [
-                        {
-                            url: 'https://policy.concrnt.world/private.json'
-                        }
-                    ]
-                }
-            }
-
-            client.api.commit(document).catch((e) => {
+            commitSettings(client, preference).catch((e) => {
                 console.error('Failed to save settings to cckv', e)
             })
         },
-        [client.api, client.ccid, preference, setPreference, key, silent]
+        [client, preference, setPreference, key, silent]
     )
 
     const value = preference[key] ?? defaultPreference[key]

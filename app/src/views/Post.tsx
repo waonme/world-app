@@ -1,8 +1,10 @@
 import { MessageContainer } from '../components/message'
+import { MessageMuteGate } from '../components/message/MuteGate'
 import { CCImage, Avatar, Divider, Tabs, Tab, Text, View } from '@concrnt/ui'
 import { FAB } from '../ui/FAB'
 import { Header } from '../ui/Header'
 import { MdReply, MdAddReaction } from 'react-icons/md'
+import type { ReactNode } from 'react'
 import { Suspense, startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useClient } from '../contexts/Client'
@@ -36,6 +38,19 @@ interface Props {
     // ビューアのドロワー等に埋め込むとき: 自前のヘッダー/FABを出さない
     embedded?: boolean
 }
+
+// 返信一覧の1件の枠。ミュートで枠ごと消せるよう、背景と余白も枠の側に含める
+const replyCard = (inner: ReactNode): ReactNode => (
+    <div
+        style={{
+            backgroundColor: CssVar.contentBackground,
+            borderRadius: CssVar.round(1),
+            padding: CssVar.space(1)
+        }}
+    >
+        {inner}
+    </div>
+)
 
 export const PostView = (props: Props) => {
     const { t } = useTranslation('', { keyPrefix: 'views.post' })
@@ -263,22 +278,17 @@ export const PostView = (props: Props) => {
                                     </div>
                                 )}
                                 {replies.map((reply) => (
-                                    <div
-                                        key={reply.ccfs}
-                                        style={{
-                                            backgroundColor: CssVar.contentBackground,
-                                            borderRadius: CssVar.round(1),
-                                            padding: CssVar.space(1)
-                                        }}
-                                    >
-                                        <QueryTimelineContext.Provider value={queryTimeline}>
-                                            <ErrorBoundary FallbackComponent={RenderError}>
-                                                <Suspense fallback={<MessageSkeleton />}>
+                                    <QueryTimelineContext.Provider key={reply.ccfs} value={queryTimeline}>
+                                        <ErrorBoundary
+                                            fallbackRender={(props) => replyCard(<RenderError {...props} />)}
+                                        >
+                                            <Suspense fallback={replyCard(<MessageSkeleton />)}>
+                                                <MessageMuteGate uri={reply.value.targetURI} frame={replyCard}>
                                                     <MessageContainer uri={reply.value.targetURI} />
-                                                </Suspense>
-                                            </ErrorBoundary>
-                                        </QueryTimelineContext.Provider>
-                                    </div>
+                                                </MessageMuteGate>
+                                            </Suspense>
+                                        </ErrorBoundary>
+                                    </QueryTimelineContext.Provider>
                                 ))}
                             </>
                         )}
