@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { use, useState } from 'react'
+import { createContext, use, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, CssVar, Text } from '@concrnt/ui'
 import { useClient } from '../../contexts/Client'
@@ -7,7 +7,7 @@ import { useMute } from '../../contexts/Mute'
 import type { MuteSubject } from '../../lib/mute'
 import type { SubjectSource } from '../../lib/muteSubject'
 import { messageSubject, syncSubject } from '../../lib/muteSubject'
-import { useResolvedMessage } from './main'
+import { useResolvedMessage } from './resolved'
 
 // 投稿を一覧に渡す共通の通り道。ミュートの判定はここ(と、非Reactの呼び出し側が使う同じdecide)だけで行い、
 // 一覧ごとには実装しない。通知の一覧(NotificationTimeline)は通さない: 通知はミュートで落とさない。
@@ -16,6 +16,10 @@ import { useResolvedMessage } from './main'
 // softのときは枠の中身だけを1行に畳む
 
 type Frame = (inner: ReactNode) => ReactNode
+
+// 行本体の投稿のuri。行の中に埋め込まれた投稿(リプライ先のプレビューなど)をMessageContainerが見分けて、
+// 同じミュート判定にかけるために使う。行の外(個別投稿ページ・通知)には提供しない
+export const MuteRowContext = createContext<string | undefined>(undefined)
 
 interface GateProps {
     subject: MuteSubject
@@ -36,7 +40,7 @@ export const MuteGate = (props: GateProps): ReactNode => {
 }
 
 // 畳んだ行。誰を・どの語をミュートしたかは出さない
-const MutedBar = (props: { onShow: () => void }) => {
+export const MutedBar = (props: { onShow: () => void }) => {
     const { t } = useTranslation('', { keyPrefix: 'components.mutedMessage' })
     return (
         <div
@@ -94,8 +98,10 @@ export const MessageMuteGate = (props: MessageGateProps): ReactNode => {
           ? syncSubject(message)
           : messageSubject(client, message)
     return (
-        <SubjectMuteGate subject={subject} frame={props.frame}>
-            {props.children}
-        </SubjectMuteGate>
+        <MuteRowContext.Provider value={message?.uri}>
+            <SubjectMuteGate subject={subject} frame={props.frame}>
+                {props.children}
+            </SubjectMuteGate>
+        </MuteRowContext.Provider>
     )
 }

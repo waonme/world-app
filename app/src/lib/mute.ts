@@ -69,10 +69,10 @@ const EXPIRY_MS: Record<Exclude<ExpiryOption, 'never'>, number> = {
 export const expiresAfter = (option: ExpiryOption, now: number): number | null =>
     option === 'never' ? null : now + EXPIRY_MS[option]
 
-export const isActive = (expires: number | null, now: number): boolean => expires === null || expires > now
+const isActive = (expires: number | null, now: number): boolean => expires === null || expires > now
 
 // 無期限(null)はどの期限より遅い
-export const laterExpiry = (a: number | null, b: number | null): number | null =>
+const laterExpiry = (a: number | null, b: number | null): number | null =>
     a === null || b === null ? null : Math.max(a, b)
 
 // 次に失効する時刻(無期限のみ・空ならnull)
@@ -150,14 +150,6 @@ export const decide = (rules: MuteRules, subject: MuteSubject, now: number): Mut
         decision = 'soft'
     }
     return decision
-}
-
-export const findUserMute = (rules: MuteRules, id: string, now: number): UserMute | undefined =>
-    rules.users.find((r) => r.id === id && isActive(r.expires, now))
-
-export const findIconMute = (rules: MuteRules, user: string, src: string, now: number): IconMute | undefined => {
-    const icon = iconIdOf(src)
-    return rules.icons.find((r) => r.user === user && r.icon === icon && isActive(r.expires, now))
 }
 
 // ---- 登録・編集 ----

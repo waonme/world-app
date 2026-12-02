@@ -315,6 +315,7 @@ const IconsSection = () => {
                     onDelete={() => removeIcon(rule.user, rule.icon)}
                 />
             ))}
+            <Empty>{t('hint')}</Empty>
             <ExpiryToggle value={expiry} onChange={setExpiry} />
             <UserPicker selected={[]} setSelected={(picked) => picked.forEach((ccid) => void add(ccid))} />
             {notice && <Empty>{notice}</Empty>}

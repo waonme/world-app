@@ -73,15 +73,19 @@ const resolveSubject = (client: Client, message: Message<any>, depth: number): S
     switch (message.schema) {
         case Schemas.rerouteMessage: {
             const value = message.value as RerouteMessageSchema
-            // コメント付き(引用)は投稿者自身の投稿として、そのコメントだけを見る。
-            // コメントの無い単純なリルートは元投稿そのものが行に出るので、元投稿の投稿者と本文も対象にする
-            if (value.body || depth >= MAX_DEPTH) return syncSubject(message)
+            // リルートは元投稿そのものが行に出る(リルートのコメントは描かれない)ので、
+            // リルートした人に加えて元投稿の投稿者と本文も対象にする
+            if (depth >= MAX_DEPTH) return syncSubject(message)
             return client
                 .getMessage<any>(value.targetURI, message.authorUser?.domain ?? message.hint)
                 .then(async (target): Promise<MuteSubject> => {
                     if (!target) return partial(syncSubject(message))
                     const original = await resolveSubject(client, target, depth + 1)
-                    const subject = { authors: [message.author, ...original.authors], texts: original.texts }
+                    const own = syncSubject(message)
+                    const subject = {
+                        authors: [...own.authors, ...original.authors],
+                        texts: [...own.texts, ...original.texts]
+                    }
                     return incomplete.has(original) ? partial(subject) : subject
                 })
                 .catch(() => partial(syncSubject(message)))

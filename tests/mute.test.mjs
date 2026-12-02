@@ -14,7 +14,6 @@ const {
     emptyStore,
     exportRules,
     expiresAfter,
-    findUserMute,
     formatExpires,
     iconIdOf,
     iconMuteIndex,
@@ -392,12 +391,6 @@ test('legacy mutedUsers become hard, unlimited user mutes exactly once', () => {
     assert.deepEqual(importLegacyUsers(soft, ['con1x'], NOW).rules.users, [
         { id: 'con1x', strength: 'hard', expires: null }
     ])
-})
-
-test('findUserMute ignores expired registrations', () => {
-    const rules = addUser(emptyRules(), 'u', 'hard', NOW + DAY, NOW)
-    assert.equal(findUserMute(rules, 'u', NOW)?.id, 'u')
-    assert.equal(findUserMute(rules, 'u', NOW + DAY), undefined)
 })
 
 test('sanitizeStore keeps only well-formed entries from stored data', () => {

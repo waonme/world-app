@@ -606,6 +606,7 @@
             },
             "icons": {
                 "title": "Icons",
+                "hint": "Pick a user to mute the icon they use now. If they change it, the new icon is shown normally",
                 "empty": "No muted icons",
                 "noIcon": "This user has no icon"
             },

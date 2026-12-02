@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
-import { createContext, use, useContext } from 'react'
+import { useContext, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { useClient } from '../../contexts/Client'
+import { useMute } from '../../contexts/Mute'
+import { syncSubject } from '../../lib/muteSubject'
 import type { ApNoteSchema, AtprotoRecordSchema, Message, RerouteMessageSchema } from '@concrnt/worldlib'
 import { Schemas } from '@concrnt/worldlib'
 import { MarkdownMessage } from './MarkdownMessage'
@@ -25,6 +26,10 @@ import { ActivitypubNoteOneline } from './ActivitypubNoteOneline'
 import { BlueskyRecord } from './BlueskyRecord'
 import { BlueskyRecordOneline } from './BlueskyRecordOneline'
 import { ErrorNotice } from './ErrorNotice'
+import { MuteRowContext, MutedBar } from './MuteGate'
+import { useResolvedMessage } from './resolved'
+
+export { MessageSnapshotContext } from './resolved'
 
 interface Props {
     uri?: string
@@ -37,26 +42,22 @@ interface Props {
     rerouted?: Message<RerouteMessageSchema>
 }
 
-// 起動直後のロード中表示専用のスナップショット(uri → 復元済みMessage)。RealtimeTimelineが
-// initialTimelineを描いている間だけ提供し、該当uriがあれば通常経路(getMessage)を使わずにそれを描く。
-// ネストしたMessageContainer(リプライ/リルート先)も同じContextを見るので、同梱分は0往復で描ける
-export const MessageSnapshotContext = createContext<Map<string, Message<any>> | undefined>(undefined)
-
-// 投稿を解決する。静的タイムラインの同梱コンテンツ(content)・起動時スナップショット・通常の取得の順。
-// 一覧の行はMessageMuteGateが同じ投稿を先に解決して、ミュートを判定してから描く
-export const useResolvedMessage = (props: Pick<Props, 'uri' | 'source' | 'hint' | 'content'>): Message<any> | null => {
-    const { client } = useClient()
-    const sourceDomain = props.source ? new URL(props.source).hostname : undefined
-    const hint = props.hint ?? sourceDomain
-    const snapshot = useContext(MessageSnapshotContext)?.get(props.uri ?? '')
-    return props.content ? JSON.parse(props.content) : (snapshot ?? use(client.getMessage<any>(props.uri!, hint)))
-}
-
 export const MessageContainer = (props: Props): ReactNode | null => {
     const { t } = useTranslation('', { keyPrefix: 'components.renderError' })
     const message = useResolvedMessage(props)
+    const rowUri = useContext(MuteRowContext)
+    const { decide } = useMute()
+    const [revealed, setRevealed] = useState(false)
 
     if (!message) return <div>Message not found</div>
+
+    // 一覧の行に埋め込まれた他人の投稿(リプライ先のプレビューなど)も、ミュート対象なら行本体と同じ扱いにする。
+    // 行本体(rowUri)とリルート先(行の判定が既に含んでいる)は対象外
+    if (rowUri !== undefined && message.uri !== rowUri && !props.rerouted) {
+        const decision = decide(syncSubject(message))
+        if (decision === 'hard') return null
+        if (decision === 'soft' && !revealed) return <MutedBar onShow={() => setRevealed(true)} />
+    }
 
     if (props.oneline) {
         if (message.schema === Schemas.apNote) {
