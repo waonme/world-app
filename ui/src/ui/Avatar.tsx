@@ -1,5 +1,6 @@
 import BoringAvatar from 'boring-avatars'
 import { CCImage } from '../contexts/CCImage'
+import { useAvatarMask } from '../contexts/AvatarMask'
 
 interface Props {
     ccid: string
@@ -45,7 +46,9 @@ export const Avatar = (props: Props) => {
 }
 
 const Inner = (props: Props) => {
-    if (props.src) {
+    const masked = useAvatarMask()?.(props.ccid, props.src)
+    // A masked image falls back to the same default look as an avatar without an image
+    if (props.src && !masked) {
         return (
             <CCImage
                 src={props.src}
