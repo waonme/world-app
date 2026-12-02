@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { usePersistent } from '../hooks/usePersistent'
 import { useClient } from './Client'
 import type { Client } from '@concrnt/worldlib'
@@ -72,12 +72,15 @@ export const defaultPreference: Preference = {
 interface PreferenceState {
     preference: Preference
     setPreference: (preference: Preference) => void
+    // 複数の項目を、その時点の最新の設定に対して1回のcommitでまとめて書く
+    update: (change: (old: Preference) => Partial<Preference>) => void
     reset: () => void
 }
 
 const PreferenceContext = createContext<PreferenceState>({
     preference: defaultPreference,
     setPreference: () => {},
+    update: () => {},
     reset: () => {}
 })
 
@@ -136,6 +139,23 @@ export const PreferenceProvider = (props: PreferenceProviderProps): ReactNode =>
         document.documentElement.style.fontSize = fontSizePx[pref.fontSize] ?? fontSizePx.medium
     }, [pref.fontSize])
 
+    // awaitのあとのミュート登録のように、描画から遅れて呼ばれる書き込みが古い設定を書き戻さないよう、最新の設定をrefで持つ。
+    // 同じ描画の間に続けて呼んでも、前の変更の上に重なる
+    const latest = useRef(pref)
+    useLayoutEffect(() => {
+        latest.current = pref
+    }, [pref])
+
+    const update = useCallback(
+        (change: (old: Preference) => Partial<Preference>) => {
+            const next = { ...latest.current, ...change(latest.current) }
+            latest.current = next
+            setPref(next)
+            commitSettings(client, next)
+        },
+        [client, setPref]
+    )
+
     const reset = useCallback(() => {
         setPref({ ...defaultPreference })
     }, [setPref])
@@ -144,9 +164,10 @@ export const PreferenceProvider = (props: PreferenceProviderProps): ReactNode =>
         return {
             preference: pref,
             setPreference: setPref,
+            update,
             reset
         }
-    }, [pref, setPref, reset])
+    }, [pref, setPref, update, reset])
 
     return <PreferenceContext.Provider value={value}>{props.children}</PreferenceContext.Provider>
 }
@@ -184,20 +205,8 @@ export function usePreference<K extends keyof Preference>(
 }
 
 // 複数の設定を1回のcommitでまとめて書く。ミュートのimportのように、1つの操作が複数の項目に及ぶときに使う。
-// updateは最新の設定を受けて変更分を返す(同じ描画の間に続けて呼んでも、前の変更の上に重なる)
-export const useUpdatePreference = (): ((update: (old: Preference) => Partial<Preference>) => void) => {
-    const { client } = useClient()
-    const { preference, setPreference } = useContext(PreferenceContext)
-
-    return useCallback(
-        (update: (old: Preference) => Partial<Preference>) => {
-            Object.assign(preference, update(preference))
-            setPreference({ ...preference })
-            commitSettings(client, preference)
-        },
-        [client, preference, setPreference]
-    )
-}
+// changeは最新の設定を受けて変更分を返す。返す関数は描画をまたいで変わらない
+export const useUpdatePreference = (): PreferenceState['update'] => useContext(PreferenceContext).update
 
 export const useResetPreference = () => {
     const { reset } = useContext(PreferenceContext)
