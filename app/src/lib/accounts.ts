@@ -1,7 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
 import { deleteResourceCache } from './cache'
-import { clearLocalStorage } from './localState'
-import { muteStorageKey } from './mute'
 
 export interface AccountSummary {
     ccid: string
@@ -30,8 +28,6 @@ export const removeAccount = async (ccid: string): Promise<boolean> => {
     const removed = await invoke<boolean>('remove_account', { ccid })
     if (removed) {
         await deleteResourceCache(ccid).catch(() => {})
-        // 端末から消したアカウントのミュート登録も残さない
-        localStorage.removeItem(muteStorageKey(ccid))
     }
     return removed
 }
@@ -40,6 +36,6 @@ export const removeAccount = async (ccid: string): Promise<boolean> => {
 // localStorageの設定類はアカウント間で共有せず、次回起動時に再構築させる。
 export const performAccountSwitch = async (ccid: string): Promise<void> => {
     await invoke('switch_account', { ccid })
-    clearLocalStorage()
+    localStorage.clear()
     window.location.reload()
 }

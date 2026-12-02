@@ -73,8 +73,8 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
                                 </OverlayStackProvider>
                             }
                         >
-                            <MuteProvider>
-                                <PreferenceProvider>
+                            <PreferenceProvider>
+                                <MuteProvider>
                                     <HapticsProvider>
                                         <ThemeProvider>
                                             <MediaProxyProvider>
@@ -119,8 +119,8 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
                                             </MediaProxyProvider>
                                         </ThemeProvider>
                                     </HapticsProvider>
-                                </PreferenceProvider>
-                            </MuteProvider>
+                                </MuteProvider>
+                            </PreferenceProvider>
                         </ClientProvider>
                     </AgeGateProvider>
                 </BackHandlerProvider>

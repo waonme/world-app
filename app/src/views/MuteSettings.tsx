@@ -36,7 +36,7 @@ export const MuteSettingsView = () => {
                 }}
             >
                 <Text variant="caption" style={{ color: CssVar.contentTextDim }}>
-                    {t('localOnly')}
+                    {t('storage')}
                 </Text>
                 <UsersSection />
                 <WordsSection />

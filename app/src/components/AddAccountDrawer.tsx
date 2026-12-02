@@ -6,7 +6,6 @@ import { AccountImport } from '../views/AccountImport'
 import { resolveEntrypoint } from '../views/Welcome'
 import { AuthButton, AuthHeader, AuthTextButton } from '../views/authLayout'
 import { switchAccount } from '../lib/accounts'
-import { clearLocalStorage } from '../lib/localState'
 
 interface Props {
     // 開いた時点のアクティブアカウント。initialize_master/initialize_from_mnemonicは
@@ -22,7 +21,7 @@ export const AddAccountDrawer = (props: Props) => {
     // 追加が完了したら新アカウント(既にアクティブ)で起動し直す。
     // localStorageの設定類は前のアカウントのものなので持ち越さない
     const finish = () => {
-        clearLocalStorage()
+        localStorage.clear()
         window.location.reload()
     }
 

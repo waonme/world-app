@@ -575,7 +575,7 @@
         },
         "muteSettings": {
             "title": "Mute",
-            "localOnly": "Mute settings are stored only on this device and are never shared with your other devices or anyone else. Notifications still arrive for muted users and words.",
+            "storage": "Mute settings are saved to your account like your other settings and sync to your other devices. They are not shown to anyone else. Notifications still arrive for muted users and words.",
             "delete": "Delete",
             "strength": {
                 "soft": "Collapse",

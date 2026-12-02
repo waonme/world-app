@@ -11,21 +11,21 @@ const {
     addWord,
     decide,
     emptyRules,
-    emptyStore,
     exportRules,
     expiresAfter,
     formatExpires,
     iconIdOf,
     iconMuteIndex,
     importJson,
-    importLegacyUsers,
     importLines,
     isIconMuted,
     nextExpiry,
     parseExpires,
+    preferenceFromRules,
     pruneExpired,
     removeUser,
-    sanitizeStore,
+    rulesFromPreference,
+    updateUser,
     updateWord
 } = mute
 
@@ -371,44 +371,138 @@ test('one-line import: one word per line with the chosen strength and expiry', (
     assert.equal(importLines(emptyRules(), '\n \n', 'hard', null, NOW).imported, 0)
 })
 
-test('legacy mutedUsers become hard, unlimited user mutes exactly once', () => {
-    let store = importLegacyUsers(emptyStore(), ['con1a', 'con1b', 'con1a', ''], NOW)
-    assert.deepEqual(store.rules.users, [
+// Preferenceに保存する形(mutedUsers / mutedWords / mutedIcons)。mutedUsersの文字列は既存の形で、そのまま有効
+const stored = (patch = {}) => ({ mutedUsers: [], mutedWords: [], mutedIcons: [], ...patch })
+
+test('Preference shape: a legacy plain mutedUsers string is a hard, no-expiry user mute as-is', () => {
+    const rules = rulesFromPreference(stored({ mutedUsers: ['con1a', 'con1b'] }))
+    assert.deepEqual(rules.users, [
         { id: 'con1a', strength: 'hard', expires: null },
         { id: 'con1b', strength: 'hard', expires: null }
     ])
-    assert.deepEqual(store.legacyImported, ['con1a', 'con1b'])
-    // ユーザーが解除した後に、同期された旧値が再び届いても復活させない
-    store = { ...store, rules: removeUser(store.rules, 'con1a') }
-    const again = importLegacyUsers(store, ['con1a', 'con1b', 'con1c'], NOW)
-    assert.deepEqual(
-        again.rules.users.map((u) => u.id),
-        ['con1b', 'con1c']
-    )
-    assert.equal(importLegacyUsers(again, ['con1a'], NOW), again)
-    // 既存のsoft登録はhardに引き上げる(旧仕様は全面的に隠す扱い)
-    const soft = { rules: addUser(emptyRules(), 'con1x', 'soft', NOW + DAY, NOW), legacyImported: [] }
-    assert.deepEqual(importLegacyUsers(soft, ['con1x'], NOW).rules.users, [
-        { id: 'con1x', strength: 'hard', expires: null }
-    ])
+    // 移行を挟まずに判定でき、期限が来ても失効しない
+    assert.equal(decide(rules, subject(['con1a'], 'hello'), NOW), 'hard')
+    assert.equal(decide(rules, subject(['con1a'], 'hello'), NOW + 3650 * DAY), 'hard')
+    assert.equal(decide(rules, subject(['con1c'], 'hello'), NOW), 'none')
+    // 旧版のPreference(mutedWords / mutedIcons が無い)も読める
+    assert.deepEqual(rulesFromPreference({ mutedUsers: ['con1a'] }).words, [])
+    assert.deepEqual(rulesFromPreference({}), emptyRules())
 })
 
-test('sanitizeStore keeps only well-formed entries from stored data', () => {
-    assert.deepEqual(sanitizeStore(null), emptyStore())
-    assert.deepEqual(sanitizeStore('garbage'), emptyStore())
-    const store = sanitizeStore({
-        rules: {
-            words: [{ text: 'ok', strength: 'soft', expires: null }, { text: '', strength: 'soft', expires: null }, 5],
-            users: [
-                { id: 'u', strength: 'weird', expires: null },
-                { id: 'v', strength: 'hard', expires: 10 }
-            ],
-            icons: 'nope'
-        },
-        legacyImported: ['a', 3]
+test('Preference shape: strings and objects mix in mutedUsers', () => {
+    const expires = NOW + DAY
+    const rules = rulesFromPreference(
+        stored({
+            mutedUsers: [
+                'con1a',
+                { id: 'con1b', strength: 'soft', expires },
+                { id: 'con1c', strength: 'hard', expires: null }
+            ]
+        })
+    )
+    assert.deepEqual(rules.users, [
+        { id: 'con1a', strength: 'hard', expires: null },
+        { id: 'con1b', strength: 'soft', expires },
+        { id: 'con1c', strength: 'hard', expires: null }
+    ])
+    assert.equal(decide(rules, subject(['con1b'], ''), NOW), 'soft')
+    assert.equal(decide(rules, subject(['con1b'], ''), NOW + 2 * DAY), 'none')
+})
+
+test('Preference shape: reading and writing back leaves existing mutedUsers entries unchanged', () => {
+    const entries = ['con1a', 'con1b']
+    assert.deepEqual(preferenceFromRules(rulesFromPreference(stored({ mutedUsers: entries }))).mutedUsers, entries)
+    // 別の登録を足しても、既存の文字列は文字列のまま(オブジェクトへ書き換える移行は起きない)
+    const added = addWord(
+        addUser(rulesFromPreference(stored({ mutedUsers: entries })), 'con1c', 'soft', NOW + DAY, NOW),
+        'w',
+        'soft',
+        null,
+        NOW
+    )
+    assert.deepEqual(preferenceFromRules(added).mutedUsers, [
+        'con1a',
+        'con1b',
+        { id: 'con1c', strength: 'soft', expires: NOW + DAY }
+    ])
+    // 強さがhardで無期限の新規登録は、既存と同じ文字列で置く
+    assert.deepEqual(preferenceFromRules(addUser(emptyRules(), 'con1d', 'hard', null, NOW)).mutedUsers, ['con1d'])
+    // 強さか期限を変えたら、その登録だけがオブジェクトになる
+    const softened = updateUser(rulesFromPreference(stored({ mutedUsers: entries })), 'con1a', { strength: 'soft' })
+    assert.deepEqual(preferenceFromRules(softened).mutedUsers, [
+        { id: 'con1a', strength: 'soft', expires: null },
+        'con1b'
+    ])
+    // 解除すると、その文字列の要素が消える
+    const removed = removeUser(rulesFromPreference(stored({ mutedUsers: entries })), 'con1a')
+    assert.deepEqual(preferenceFromRules(removed).mutedUsers, ['con1b'])
+})
+
+test('Preference shape: words and icons round-trip through the stored shape', () => {
+    let rules = addWord(emptyRules(), 'Alpha', 'soft', NOW + DAY, NOW)
+    rules = addIcon(rules, 'con1a', 'ccfs://con1o/img/abc', null, NOW)
+    const pref = preferenceFromRules(rules)
+    assert.deepEqual(pref.mutedWords, [{ text: 'Alpha', strength: 'soft', expires: NOW + DAY }])
+    assert.deepEqual(pref.mutedIcons, [{ user: 'con1a', icon: iconIdOf('ccfs://con1o/img/abc'), expires: null }])
+    // cckvを経由する(JSONになる)ことを想定して、直列化しても同じ
+    assert.deepEqual(rulesFromPreference(JSON.parse(JSON.stringify(pref))), rules)
+})
+
+test('Preference shape: keeps only well-formed entries from synced data', () => {
+    const rules = rulesFromPreference({
+        mutedUsers: [
+            '',
+            '  ',
+            7,
+            null,
+            'con1ok',
+            { id: 'u', strength: 'weird', expires: null },
+            { id: 'v', strength: 'hard', expires: 10 },
+            { id: 'w', strength: 'soft', expires: 'tomorrow' },
+            { strength: 'soft', expires: null }
+        ],
+        mutedWords: [{ text: 'ok', strength: 'soft', expires: null }, { text: '', strength: 'soft', expires: null }, 5],
+        mutedIcons: 'nope'
     })
-    assert.deepEqual(store.rules.words, [{ text: 'ok', strength: 'soft', expires: null }])
-    assert.deepEqual(store.rules.users, [{ id: 'v', strength: 'hard', expires: 10 }])
-    assert.deepEqual(store.rules.icons, [])
-    assert.deepEqual(store.legacyImported, ['a'])
+    assert.deepEqual(rules.users, [
+        { id: 'con1ok', strength: 'hard', expires: null },
+        { id: 'v', strength: 'hard', expires: 10 }
+    ])
+    assert.deepEqual(rules.words, [{ text: 'ok', strength: 'soft', expires: null }])
+    assert.deepEqual(rules.icons, [])
+    // 配列でない値は空として扱う
+    assert.deepEqual(rulesFromPreference({ mutedUsers: 'con1a', mutedWords: {}, mutedIcons: 3 }), emptyRules())
+})
+
+test('Preference shape: duplicates for one user merge (hard wins, later expiry)', () => {
+    // 旧版のクライアントが、すでにオブジェクトで登録済みのユーザーを文字列で足した場合など
+    const expires = NOW + DAY
+    const rules = rulesFromPreference(
+        stored({
+            mutedUsers: [
+                { id: 'con1a', strength: 'soft', expires },
+                'con1a',
+                { id: 'con1b', strength: 'soft', expires },
+                { id: 'con1b', strength: 'soft', expires: NOW + 3 * DAY }
+            ],
+            mutedWords: [
+                { text: 'Foo', strength: 'soft', expires },
+                { text: 'foo', strength: 'hard', expires: NOW + 2 * DAY }
+            ]
+        })
+    )
+    assert.deepEqual(rules.users, [
+        { id: 'con1a', strength: 'hard', expires: null },
+        { id: 'con1b', strength: 'soft', expires: NOW + 3 * DAY }
+    ])
+    assert.deepEqual(rules.words, [{ text: 'Foo', strength: 'hard', expires: NOW + 2 * DAY }])
+})
+
+test('Preference shape: expired entries stay readable but stop applying and are dropped by pruneExpired', () => {
+    const rules = rulesFromPreference(
+        stored({ mutedUsers: ['con1a', { id: 'con1b', strength: 'hard', expires: NOW - 1 }] })
+    )
+    assert.equal(rules.users.length, 2)
+    assert.equal(decide(rules, subject(['con1b'], ''), NOW), 'none')
+    assert.deepEqual(preferenceFromRules(pruneExpired(rules, NOW)).mutedUsers, ['con1a'])
 })

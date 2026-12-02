@@ -9,6 +9,9 @@ import { CCUserChip } from '../components/CCUserChip'
 export const MutedUsersView = () => {
     const { t } = useTranslation('', { keyPrefix: 'views.mutedUsers' })
     const [mutedUsers, setMutedUsers] = usePreference('mutedUsers')
+    // app/は強さ・期限つきのミュートをオブジェクトとして同じ配列に置く(同じ設定ドキュメントを読む)。
+    // この画面で扱えるのは文字列(ccid)だけなので、それ以外は出さず、解除のときも配列に残す
+    const ccids = mutedUsers.filter((e): e is string => typeof e === 'string')
 
     return (
         <View>
@@ -24,8 +27,8 @@ export const MutedUsersView = () => {
                     padding: CssVar.space(4)
                 }}
             >
-                {mutedUsers.length === 0 && <Text style={{ color: CssVar.contentTextDim }}>{t('empty')}</Text>}
-                {mutedUsers.map((ccid) => (
+                {ccids.length === 0 && <Text style={{ color: CssVar.contentTextDim }}>{t('empty')}</Text>}
+                {ccids.map((ccid) => (
                     <CCUserChip
                         key={ccid}
                         ccid={ccid}

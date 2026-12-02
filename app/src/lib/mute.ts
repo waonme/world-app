@@ -40,19 +40,20 @@ export interface MuteSubject {
     texts: string[]
 }
 
-// 端末内に保存する単位。legacyImportedは旧mutedUsersから取り込み済みのid
-// (同期されたPreferenceに旧値が再び届いても、解除したミュートを復活させないための記録)
-export interface MuteStore {
-    rules: MuteRules
-    legacyImported: string[]
+// Preferenceに保存する形(contexts/Preference.tsxのmutedUsers / mutedWords / mutedIcons)。
+// ユーザーミュートは既存のmutedUsers(ccidの文字列の配列)をそのまま土台にする: 文字列の要素は
+// 「強さhard・無期限のユーザーミュート」として有効で、強さか期限が既定と違う登録だけがUserMuteのオブジェクトで並ぶ。
+// 既存の要素を書き換える移行は行わない(rulesFromPreferenceが読み、preferenceFromRulesが同じ形で書き戻す)
+export type StoredUserMute = string | UserMute
+
+// Preferenceのミュート3項目。cckvから同期される値は何が入っているか分からないのでunknownで受ける
+export interface StoredMute {
+    mutedUsers: unknown
+    mutedWords: unknown
+    mutedIcons: unknown
 }
 
-// 端末内の保存キー。アカウントごとに分け、アカウント切替でlocalStorageを空にするときも残す(lib/accounts.ts)
-export const MUTE_STORAGE_PREFIX = 'mute-rules:'
-export const muteStorageKey = (ccid: string): string => `${MUTE_STORAGE_PREFIX}${ccid}`
-
 export const emptyRules = (): MuteRules => ({ words: [], users: [], icons: [] })
-export const emptyStore = (): MuteStore => ({ rules: emptyRules(), legacyImported: [] })
 
 // ---- 期限 ----
 
@@ -155,7 +156,37 @@ export const decide = (rules: MuteRules, subject: MuteSubject, now: number): Mut
 // ---- 登録・編集 ----
 
 // 同じ対象の再登録はマージする: 強さはhard優先、期限は遅い方(無期限が最も遅い)。
-// 失効済みの登録は存在しないものとして扱い、失効済みの期限での登録は無視する
+// 失効済みの登録は存在しないものとして扱い、失効済みの期限での登録は無視する。
+// mergeXxxは検証も失効の判定もしない(rulesFromPreferenceも使う)
+
+const mergeWord = (words: WordMute[], rule: WordMute): WordMute[] => {
+    const existing = words.find((r) => wordKey(r.text) === wordKey(rule.text))
+    if (!existing) return [...words, rule]
+    const merged: WordMute = {
+        text: existing.text,
+        strength: existing.strength === 'hard' ? 'hard' : rule.strength,
+        expires: laterExpiry(existing.expires, rule.expires)
+    }
+    return words.map((r) => (r === existing ? merged : r))
+}
+
+const mergeUser = (users: UserMute[], rule: UserMute): UserMute[] => {
+    const existing = users.find((r) => r.id === rule.id)
+    if (!existing) return [...users, rule]
+    const merged: UserMute = {
+        id: rule.id,
+        strength: existing.strength === 'hard' ? 'hard' : rule.strength,
+        expires: laterExpiry(existing.expires, rule.expires)
+    }
+    return users.map((r) => (r === existing ? merged : r))
+}
+
+const mergeIcon = (icons: IconMute[], rule: IconMute): IconMute[] => {
+    const existing = icons.find((r) => r.user === rule.user && r.icon === rule.icon)
+    if (!existing) return [...icons, rule]
+    const merged: IconMute = { ...rule, expires: laterExpiry(existing.expires, rule.expires) }
+    return icons.map((r) => (r === existing ? merged : r))
+}
 
 export const addWord = (
     rules: MuteRules,
@@ -166,14 +197,7 @@ export const addWord = (
 ): MuteRules => {
     const current = pruneExpired(rules, now)
     if (text.trim() === '' || !isActive(expires, now)) return current
-    const existing = current.words.find((r) => wordKey(r.text) === wordKey(text))
-    if (!existing) return { ...current, words: [...current.words, { text, strength, expires }] }
-    const merged: WordMute = {
-        text: existing.text,
-        strength: existing.strength === 'hard' ? 'hard' : strength,
-        expires: laterExpiry(existing.expires, expires)
-    }
-    return { ...current, words: current.words.map((r) => (r === existing ? merged : r)) }
+    return { ...current, words: mergeWord(current.words, { text, strength, expires }) }
 }
 
 export const addUser = (
@@ -185,14 +209,7 @@ export const addUser = (
 ): MuteRules => {
     const current = pruneExpired(rules, now)
     if (id === '' || !isActive(expires, now)) return current
-    const existing = current.users.find((r) => r.id === id)
-    if (!existing) return { ...current, users: [...current.users, { id, strength, expires }] }
-    const merged: UserMute = {
-        id,
-        strength: existing.strength === 'hard' ? 'hard' : strength,
-        expires: laterExpiry(existing.expires, expires)
-    }
-    return { ...current, users: current.users.map((r) => (r === existing ? merged : r)) }
+    return { ...current, users: mergeUser(current.users, { id, strength, expires }) }
 }
 
 // iconは参照(URL)でも識別子でも受け、iconIdOfで正規化して保存する
@@ -205,11 +222,7 @@ export const addIcon = (
 ): MuteRules => {
     const current = pruneExpired(rules, now)
     if (user === '' || icon === '' || !isActive(expires, now)) return current
-    const id = iconIdOf(icon)
-    const existing = current.icons.find((r) => r.user === user && r.icon === id)
-    if (!existing) return { ...current, icons: [...current.icons, { user, icon: id, expires }] }
-    const merged: IconMute = { user, icon: id, expires: laterExpiry(existing.expires, expires) }
-    return { ...current, icons: current.icons.map((r) => (r === existing ? merged : r)) }
+    return { ...current, icons: mergeIcon(current.icons, { user, icon: iconIdOf(icon), expires }) }
 }
 
 export const removeWord = (rules: MuteRules, text: string): MuteRules => ({
@@ -255,16 +268,6 @@ export const updateIcon = (
     ...rules,
     icons: rules.icons.map((r) => (r.user === user && r.icon === iconIdOf(icon) ? { ...r, ...patch } : r))
 })
-
-// 旧Preference.mutedUsersの取り込み。旧仕様は期限なしで全面的に隠す扱いだったのでhard・無期限にする。
-// 取り込み済みのidは二度と入れ直さない(同期で旧値が再び届いても、解除したミュートを復活させない)
-export const importLegacyUsers = (store: MuteStore, ids: string[], now: number): MuteStore => {
-    const fresh = ids.filter((id) => typeof id === 'string' && id !== '' && !store.legacyImported.includes(id))
-    if (fresh.length === 0) return store
-    let rules = store.rules
-    for (const id of fresh) rules = addUser(rules, id, 'hard', null, now)
-    return { rules, legacyImported: [...store.legacyImported, ...new Set(fresh)] }
-}
 
 // ---- 一行形式のimport ----
 
@@ -476,38 +479,59 @@ export const importJson = (rules: MuteRules, text: string, now: number): ImportJ
     return { ok: true, rules: next, imported, expired, problems }
 }
 
-// ---- 保存データの読み込み ----
+// ---- Preferenceの保存データの読み書き ----
 
 const isExpires = (value: unknown): value is number | null =>
     value === null || (typeof value === 'number' && Number.isFinite(value))
 
-// localStorageの中身(壊れていたり古い形だったりしうる)から、使える要素だけを拾ってMuteStoreにする
-export const sanitizeStore = (value: unknown): MuteStore => {
-    if (!isRecord(value)) return emptyStore()
-    const rules = isRecord(value.rules) ? value.rules : {}
-    const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : [])
+// mutedUsersの1要素をUserMuteにする。文字列は既存のmutedUsersの要素で、強さhard・無期限。使えない要素はnull
+const userMuteOf = (entry: unknown): UserMute | null => {
+    if (typeof entry === 'string')
+        return isNonEmptyString(entry) ? { id: entry, strength: 'hard', expires: null } : null
+    if (isRecord(entry) && isNonEmptyString(entry.id) && isStrength(entry.strength) && isExpires(entry.expires)) {
+        return { id: entry.id, strength: entry.strength, expires: entry.expires }
+    }
+    return null
+}
+
+const wordMuteOf = (entry: unknown): WordMute | null =>
+    isRecord(entry) && isNonEmptyString(entry.text) && isStrength(entry.strength) && isExpires(entry.expires)
+        ? { text: entry.text, strength: entry.strength, expires: entry.expires }
+        : null
+
+const iconMuteOf = (entry: unknown): IconMute | null =>
+    isRecord(entry) && isNonEmptyString(entry.user) && isNonEmptyString(entry.icon) && isExpires(entry.expires)
+        ? { user: entry.user, icon: entry.icon, expires: entry.expires }
+        : null
+
+// Preferenceの中身(壊れていたり、他の端末・古い版が書いた形だったりしうる)から、使える要素だけを拾ってMuteRulesにする。
+// 同じ対象が重複していれば(旧版が文字列を足した場合など)マージする。失効の判定はしない
+export const rulesFromPreference = (stored: StoredMute): MuteRules => {
+    const collect = <T>(
+        value: unknown,
+        read: (entry: unknown) => T | null,
+        merge: (list: T[], rule: T) => T[]
+    ): T[] => {
+        let list: T[] = []
+        for (const entry of Array.isArray(value) ? value : []) {
+            const rule = read(entry)
+            if (rule !== null) list = merge(list, rule)
+        }
+        return list
+    }
     return {
-        rules: {
-            words: list(rules.words)
-                .filter((r) => isNonEmptyString(r.text) && isStrength(r.strength) && isExpires(r.expires))
-                .map((r) => ({
-                    text: r.text as string,
-                    strength: r.strength as MuteStrength,
-                    expires: r.expires as number | null
-                })),
-            users: list(rules.users)
-                .filter((r) => isNonEmptyString(r.id) && isStrength(r.strength) && isExpires(r.expires))
-                .map((r) => ({
-                    id: r.id as string,
-                    strength: r.strength as MuteStrength,
-                    expires: r.expires as number | null
-                })),
-            icons: list(rules.icons)
-                .filter((r) => isNonEmptyString(r.user) && isNonEmptyString(r.icon) && isExpires(r.expires))
-                .map((r) => ({ user: r.user as string, icon: r.icon as string, expires: r.expires as number | null }))
-        },
-        legacyImported: Array.isArray(value.legacyImported)
-            ? value.legacyImported.filter((id): id is string => typeof id === 'string')
-            : []
+        users: collect(stored.mutedUsers, userMuteOf, mergeUser),
+        words: collect(stored.mutedWords, wordMuteOf, mergeWord),
+        icons: collect(stored.mutedIcons, iconMuteOf, mergeIcon)
     }
 }
+
+// MuteRulesをPreferenceの形に戻す。強さhard・無期限のユーザーミュートは、既存のmutedUsersと同じく文字列で置く
+// (既存の文字列は読んで書き戻しても文字列のまま。同じ文書を読む旧版のクライアントにも通常の形で見える)
+export const preferenceFromRules = (
+    rules: MuteRules
+): { mutedUsers: StoredUserMute[]; mutedWords: WordMute[]; mutedIcons: IconMute[] } => ({
+    mutedUsers: rules.users.map((r) => (r.strength === 'hard' && r.expires === null ? r.id : r)),
+    mutedWords: rules.words,
+    mutedIcons: rules.icons
+})

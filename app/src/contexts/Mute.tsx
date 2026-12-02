@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { AvatarMaskProvider } from '@concrnt/ui'
-import { usePersistent } from '../hooks/usePersistent'
-import { useClient } from './Client'
-import type { ImportJsonResult, MuteDecision, MuteRules, MuteStore, MuteStrength, MuteSubject } from '../lib/mute'
+import { usePreference, useUpdatePreference } from './Preference'
+import type { ImportJsonResult, MuteDecision, MuteRules, MuteStrength, MuteSubject } from '../lib/mute'
 import * as mute from '../lib/mute'
 
-// ミュートの登録は端末内だけに保存する。Preference(usePreferenceはcckvへcommitする)には置かない。
-// 判定は lib/mute.ts の純粋関数で、ここは保存・失効・購読の面倒を見るだけ
+// ミュートの登録はPreference(mutedUsers / mutedWords / mutedIcons)に置く。ほかの設定と同じく、
+// 変更はcckvへcommitされ、本人の別端末へ同期される。
+// 判定と保存の形は lib/mute.ts の純粋関数で、ここはPreferenceとの読み書き・失効・購読の面倒を見るだけ
 
 interface MuteState {
-    // 登録(失効したものは直ちに取り除かれる)
+    // 登録(失効したものは含まない)
     rules: MuteRules
     decide: (subject: MuteSubject) => MuteDecision
     isIconMuted: (user: string, src: string | undefined) => boolean
@@ -26,8 +26,6 @@ interface MuteState {
     importJson: (text: string) => ImportJsonResult
     importLines: (text: string, strength: MuteStrength, expires: number | null) => number
     exportJson: () => string
-    // 旧Preference.mutedUsers(同期されていたccidの配列)を取り込む。取り込み済みのidは入れ直さない
-    importLegacyUsers: (ids: string[]) => void
 }
 
 const MuteContext = createContext<MuteState>({
@@ -45,66 +43,55 @@ const MuteContext = createContext<MuteState>({
     updateIcon: () => {},
     importJson: () => ({ ok: false, error: 'not-json' }),
     importLines: () => 0,
-    exportJson: () => '',
-    importLegacyUsers: () => {}
+    exportJson: () => ''
 })
 
 // setTimeoutの上限(約24.8日)。1か月の期限はこれを超えるので、上限で区切って打ち直す
 const MAX_TIMEOUT = 2 ** 31 - 1
 
 export const MuteProvider = (props: { children: ReactNode }): ReactNode => {
-    const { client } = useClient()
-    // usePersistentはキーを最初の1回しか読まないので、アカウントが変わったら作り直す
-    return (
-        <AccountMuteProvider key={client.ccid} ccid={client.ccid}>
-            {props.children}
-        </AccountMuteProvider>
-    )
-}
+    const [mutedUsers] = usePreference('mutedUsers')
+    const [mutedWords] = usePreference('mutedWords')
+    const [mutedIcons] = usePreference('mutedIcons')
+    const updatePreference = useUpdatePreference()
 
-const AccountMuteProvider = (props: { ccid: string; children: ReactNode }): ReactNode => {
-    const [stored, setStored] = usePersistent<MuteStore>(mute.muteStorageKey(props.ccid), mute.emptyStore())
-    // 保存データが壊れていても使える要素だけを拾う。失効した登録はeffectがすぐ取り除く(下のprune)ので、
-    // ここは時刻に依らず、判定は引くときの時刻で行う
-    const rules = useMemo(() => mute.sanitizeStore(stored).rules, [stored])
+    // 保存されている登録のうち、使える要素(失効したものも含む)
+    const stored = useMemo(
+        () => mute.rulesFromPreference({ mutedUsers, mutedWords, mutedIcons }),
+        [mutedUsers, mutedWords, mutedIcons]
+    )
+    // 失効は読むときに外す。失効だけを理由にPreferenceへ書き戻さない(書き戻すとユーザー操作なしに設定全体を
+    // cckvへcommitすることになり、同期前の古い設定で別端末の変更を上書きしうる)。保存データからは、
+    // 次にユーザーが登録を変えたとき(下のupdate)に一緒に消える。判定は引くときの時刻で行う
+    const [clock, setClock] = useState(() => Date.now())
+    const rules = useMemo(() => mute.pruneExpired(stored, clock), [stored, clock])
 
     const update = useCallback(
         (change: (rules: MuteRules, now: number) => MuteRules) => {
-            setStored((old) => {
+            updatePreference((old) => {
                 const now = Date.now()
-                const sane = mute.sanitizeStore(old)
-                return { ...sane, rules: change(mute.pruneExpired(sane.rules, now), now) }
+                const current = mute.pruneExpired(mute.rulesFromPreference(old), now)
+                return mute.preferenceFromRules(change(current, now))
             })
         },
-        [setStored]
+        [updatePreference]
     )
 
-    // 失効した登録を保存データからも外す。何も失効していなければ書き換えない
-    const prune = useCallback(() => {
-        setStored((old) => {
-            const sane = mute.sanitizeStore(old)
-            const pruned = mute.pruneExpired(sane.rules, Date.now())
-            return pruned === sane.rules ? old : { ...sane, rules: pruned }
-        })
-    }, [setStored])
-
-    // 期限が来たら登録を一覧から外す。タイマーは上限があるので、区切りで起きたらtickを進めてこのeffectを打ち直す。
+    // 期限が来たら登録を一覧から外す。タイマーには上限があるので、区切りで起きたらclockを進めてこのeffectを打ち直す。
     // 画面に戻ったとき(バックグラウンド中はタイマーが止まりうる)にも確認する
-    const [tick, setTick] = useState(0)
     useEffect(() => {
-        prune()
         const next = mute.nextExpiry(rules, Date.now())
         const delay = next === null ? undefined : Math.min(Math.max(next - Date.now(), 0) + 50, MAX_TIMEOUT)
-        const timer = delay === undefined ? undefined : setTimeout(() => setTick((n) => n + 1), delay)
+        const timer = delay === undefined ? undefined : setTimeout(() => setClock(Date.now()), delay)
         const onVisibility = () => {
-            if (document.visibilityState === 'visible') prune()
+            if (document.visibilityState === 'visible') setClock(Date.now())
         }
         document.addEventListener('visibilitychange', onVisibility)
         return () => {
             clearTimeout(timer)
             document.removeEventListener('visibilitychange', onVisibility)
         }
-    }, [rules, prune, tick])
+    }, [rules, clock])
 
     const decide = useCallback((subject: MuteSubject) => mute.decide(rules, subject, Date.now()), [rules])
 
@@ -112,12 +99,6 @@ const AccountMuteProvider = (props: { ccid: string; children: ReactNode }): Reac
     const isIconMuted = useCallback(
         (user: string, src: string | undefined) => mute.isIconMuted(iconIndex, user, src, Date.now()),
         [iconIndex]
-    )
-
-    // Preferenceの読み込みeffectが依存に持てるよう、参照を安定させる
-    const importLegacyUsers = useCallback(
-        (ids: string[]) => setStored((old) => mute.importLegacyUsers(mute.sanitizeStore(old), ids, Date.now())),
-        [setStored]
     )
 
     const value = useMemo<MuteState>(
@@ -142,13 +123,12 @@ const AccountMuteProvider = (props: { ccid: string; children: ReactNode }): Reac
             },
             importLines: (text, strength, expires) => {
                 const result = mute.importLines(rules, text, strength, expires, Date.now())
-                update(() => result.rules)
+                if (result.imported > 0) update(() => result.rules)
                 return result.imported
             },
-            exportJson: () => mute.exportRules(rules, Date.now()),
-            importLegacyUsers
+            exportJson: () => mute.exportRules(rules, Date.now())
         }),
-        [rules, decide, isIconMuted, update, importLegacyUsers]
+        [rules, decide, isIconMuted, update]
     )
 
     return (
