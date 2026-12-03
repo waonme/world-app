@@ -4,6 +4,7 @@ import { resolveApObject } from '../utils/activitypub'
 import type { BskyPostView } from '../utils/bluesky'
 import { resolveBskyPost } from '../utils/bluesky'
 import type { MuteSubject } from './mute'
+import { withSharers } from './mute'
 
 // 一覧に並ぶ投稿から、ミュート判定に使う最小限の情報(投稿者の識別子と本文)を取り出す。
 // 判定そのものは lib/mute.ts の decide。ここは「何を突き合わせるか」だけを決める。
@@ -24,25 +25,30 @@ const bodyOf = (message: Message<any>): string[] => {
     return typeof body === 'string' && body !== '' ? [body] : []
 }
 
-// ブリッジ経由のAP/Blueskyは、authorがサービスアカウントなので元のアクター(AP: actor URL / Bluesky: DID)で識別する
-export const bskyPostSubject = (post: BskyPostView): MuteSubject => ({
-    authors: [post.author.did],
-    texts: post.record.text ? [post.record.text] : []
-})
+// ブリッジ経由のAP/Blueskyは、authorがサービスアカウントなので元のアクター(AP: actor URL / Bluesky: DID)で識別する。
+// sharedByはリポストした人のDID。リポストは元投稿そのものが行に出るので、投稿者に加えてリポストした人も対象にする
+export const bskyPostSubject = (post: BskyPostView, sharedBy?: string): MuteSubject =>
+    withSharers({ authors: [post.author.did], texts: post.record.text ? [post.record.text] : [] }, [sharedBy])
 
 const bskyDidOf = (atUri: string): string[] => {
     const did = /^at:\/\/([^/]+)/.exec(atUri)?.[1]
     return did ? [did] : []
 }
 
-export const apSubject = (client: Client, noteURL: string, actorURL?: string): Promise<MuteSubject> =>
+// sharedByはブーストした人のactor URL。ブーストは元投稿そのものが行に出るので、投稿者に加えてブーストした人も対象にする
+export const apSubject = (
+    client: Client,
+    noteURL: string,
+    actorURL?: string,
+    sharedBy?: string
+): Promise<MuteSubject> =>
     resolveApObject(client, noteURL)
         .then((note): MuteSubject => {
             const actor = actorURL || note?.attributedTo
-            return { authors: actor ? [actor] : [], texts: note ? [note.getPlainText()] : [] }
+            return withSharers({ authors: actor ? [actor] : [], texts: note ? [note.getPlainText()] : [] }, [sharedBy])
         })
-        // 取得に失敗した投稿は本文が分からないだけで、投稿者(分かれば)での判定は効かせる
-        .catch(() => partial({ authors: actorURL ? [actorURL] : [], texts: [] }))
+        // 取得に失敗した投稿は本文が分からないだけで、投稿者(分かれば)とブーストした人での判定は効かせる
+        .catch(() => partial(withSharers({ authors: actorURL ? [actorURL] : [], texts: [] }, [sharedBy])))
 
 const bskySubject = (client: Client, atUri: string): Promise<MuteSubject> =>
     resolveBskyPost(client, atUri)

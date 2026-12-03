@@ -133,6 +133,15 @@ export const isIconMuted = (index: IconMuteIndex, user: string, src: string | un
 
 const wordKey = (text: string): string => text.toLowerCase()
 
+// 拡散(リルート・リポスト・ブースト)された投稿の判定情報。拡散した人を元投稿の投稿者の前に加える。
+// 拡散は元投稿そのものが行に出るので、拡散した人と元投稿の投稿者のどちらのユーザーミュートにも当てる。
+// 本文は元投稿のものだけ(拡散には自分の本文がない)。識別子が無い拡散者は無視し、重複は1つにまとめる
+export const withSharers = (subject: MuteSubject, sharers: readonly (string | undefined)[]): MuteSubject => {
+    const added = sharers.filter((id): id is string => !!id)
+    if (added.length === 0) return subject
+    return { authors: [...new Set([...added, ...subject.authors])], texts: subject.texts }
+}
+
 // ユーザーミュートと単語ミュートの両方に当たったらhardが勝つ
 export const decide = (rules: MuteRules, subject: MuteSubject, now: number): MuteDecision => {
     let decision: MuteDecision = 'none'

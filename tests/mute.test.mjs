@@ -26,7 +26,8 @@ const {
     removeUser,
     rulesFromPreference,
     updateUser,
-    updateWord
+    updateWord,
+    withSharers
 } = mute
 
 const NOW = Date.parse('2026-12-02T00:00:00Z')
@@ -39,6 +40,38 @@ test('user mute: matches the author, ignores other authors', () => {
     assert.equal(decide(rules, subject(['con1bob'], 'hello'), NOW), 'none')
     // 引用・リプライをした側の投稿(authorsに含まれない)は対象外
     assert.equal(decide(rules, subject(['con1carol'], 'replying to alice'), NOW), 'none')
+})
+
+test('user mute: a shared (reposted/boosted) post matches either the sharer or the original author', () => {
+    const original = subject(['did:plc:alice'], 'hello')
+    // 元投稿の投稿者をミュートしていれば、誰が拡散しても当たる
+    const aliceMuted = addUser(emptyRules(), 'did:plc:alice', 'hard', null, NOW)
+    assert.equal(decide(aliceMuted, withSharers(original, ['did:plc:bob']), NOW), 'hard')
+    // 拡散した人をミュートしていれば、元投稿が別の人でも当たる(本人が拡散した投稿を隠す)
+    const bobMuted = addUser(emptyRules(), 'did:plc:bob', 'hard', null, NOW)
+    assert.equal(decide(bobMuted, withSharers(original, ['did:plc:bob']), NOW), 'hard')
+    // 拡散者を渡さなければ従来どおり元の投稿者だけ
+    assert.equal(decide(bobMuted, original, NOW), 'none')
+    assert.equal(decide(bobMuted, withSharers(original, [undefined]), NOW), 'none')
+    // 拡散した人の強さがそのまま効く(softなら畳む)
+    const bobSoft = addUser(emptyRules(), 'did:plc:bob', 'soft', null, NOW)
+    assert.equal(decide(bobSoft, withSharers(original, ['did:plc:bob']), NOW), 'soft')
+    // 無関係な人の拡散は対象外
+    assert.equal(decide(bobMuted, withSharers(original, ['did:plc:carol']), NOW), 'none')
+})
+
+test('withSharers: puts the sharer first, dedupes, keeps texts, ignores missing ids', () => {
+    const original = subject(['a'], 'body')
+    assert.deepEqual(withSharers(original, ['s']), { authors: ['s', 'a'], texts: ['body'] })
+    // 自分の投稿を自分で拡散しても、識別子は1つ
+    assert.deepEqual(withSharers(original, ['a']), { authors: ['a'], texts: ['body'] })
+    // 識別子が無い/空の拡散者は無視。何も足さないときは同じ参照を返す(取得失敗の印が付いた参照を壊さない)
+    assert.equal(withSharers(original, []), original)
+    assert.equal(withSharers(original, [undefined, '']), original)
+    // 元の投稿者が取れていない(authorsが空)ときも、拡散者だけで判定できる
+    assert.deepEqual(withSharers(subject([], 'body'), ['s']), { authors: ['s'], texts: ['body'] })
+    // 渡した判定情報は書き換えない
+    assert.deepEqual(original, { authors: ['a'], texts: ['body'] })
 })
 
 test('word mute: case-insensitive substring match on body text only', () => {

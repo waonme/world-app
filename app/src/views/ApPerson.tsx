@@ -31,11 +31,16 @@ interface OutboxItem {
 }
 
 // アウトボックスの1件。ミュートで行ごと消せるよう、余白・ブーストの見出し・区切り線も枠の側に含める
-const OutboxRow = (props: { item: OutboxItem; boostedBy: string }) => {
+const OutboxRow = (props: { item: OutboxItem; boostedBy: string; boosterURL: string }) => {
     const { t } = useTranslation('', { keyPrefix: 'views.apPerson' })
     const { client } = useClient()
     const { noteURL, actorURL, boost } = props.item
-    const subject = keyedSubject(`ap:${noteURL}|${actorURL ?? ''}`, () => apSubject(client, noteURL, actorURL))
+    // ブーストは元投稿そのものが行に出るので、元の投稿者に加えてブーストした人(このプロフィール本人)も判定に入れる。
+    // 同じ投稿が通常投稿としても出うるので、ブーストした人もキャッシュキーに含める
+    const sharedBy = boost ? props.boosterURL : undefined
+    const subject = keyedSubject(`ap:${noteURL}|${actorURL ?? ''}|${sharedBy ?? ''}`, () =>
+        apSubject(client, noteURL, actorURL, sharedBy)
+    )
 
     const frame = (inner: ReactNode): ReactNode => (
         <>
@@ -406,6 +411,7 @@ export const ApPerson = ({ person }: Props) => {
                             key={`${i}:${item.noteURL}`}
                             item={item}
                             boostedBy={person.name || person.preferredUsername || 'Anonymous'}
+                            boosterURL={person.id}
                         />
                     ))}
                     {outboxState === 'loading' && (

@@ -22,14 +22,15 @@ interface Props {
 }
 
 // フィードの1件。ミュートで行ごと消せるよう、余白・リポストの見出し・区切り線も枠の側に含める
-const FeedRow = (props: { item: BskyFeedItem; repostedBy: string }) => {
+const FeedRow = (props: { item: BskyFeedItem; repostedBy: string; personDid: string }) => {
     const { t } = useTranslation('', { keyPrefix: 'views.bskyPerson' })
     const { item } = props
+    const reposted = item.reason?.$type === 'app.bsky.feed.defs#reasonRepost'
 
     const frame = (inner: ReactNode): ReactNode => (
         <>
             <div style={{ padding: `0 ${CssVar.space(2)}` }}>
-                {item.reason?.$type === 'app.bsky.feed.defs#reasonRepost' && (
+                {reposted && (
                     <div
                         style={{
                             display: 'flex',
@@ -48,8 +49,12 @@ const FeedRow = (props: { item: BskyFeedItem; repostedBy: string }) => {
         </>
     )
 
+    // リポストは元投稿そのものが行に出るので、元の投稿者に加えてリポストした人も判定に入れる
+    // (reasonにbyが無ければ、このフィードのプロフィール本人)
+    const subject = bskyPostSubject(item.post, reposted ? (item.reason?.by?.did ?? props.personDid) : undefined)
+
     return (
-        <SubjectMuteGate subject={bskyPostSubject(item.post)} frame={frame}>
+        <SubjectMuteGate subject={subject} frame={frame}>
             <BlueskyRecord atUri={item.post.uri} post={item.post} />
         </SubjectMuteGate>
     )
@@ -302,6 +307,7 @@ export const BskyPerson = ({ person }: Props) => {
                                 key={`${i}:${item.post.uri}`}
                                 item={item}
                                 repostedBy={person.displayName || person.handle}
+                                personDid={person.did}
                             />
                         ))}
                         {feedState === 'loading' && (
