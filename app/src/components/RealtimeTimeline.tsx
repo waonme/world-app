@@ -16,6 +16,7 @@ import { useClient } from '../contexts/Client'
 import { useMute } from '../contexts/Mute'
 import { messageSubject } from '../lib/muteSubject'
 import { useDomainStatus } from '../hooks/useDomainStatus'
+import { observeContentResize } from '../lib/contentResize'
 import type { ChunklineItem, TimelineReader } from '@concrnt/client'
 import type { TimelineSnapshot } from '../lib/timelineSnapshot'
 import { MessageSnapshotContext } from './message'
@@ -366,18 +367,28 @@ const RealtimeTimelineInner = (props: Props & { hostOverride?: string }) => {
 
         el.addEventListener('scroll', handleScroll)
         // コンテンツがコンテナを満たしていないとscrollイベントが発生せず次ページが永遠に読まれないため、
-        // 読み込みが落ち着いたら一度だけ手動で判定する(不足していればreadMore→loadingが戻って再判定)。
+        // 読み込みが落ち着いたら手動で判定する(不足していればreadMore→loadingが戻って再判定)。
         // 猶予は短く始めて判定でreadMoreが走るたびに倍にし(上限あり)、埋まった/読み切ったら初期値に戻す
-        // スナップショット起動ではloading/hasMoreDataが差し替え前後で変わらないため、差し替え(snapshot解除)でも再判定する
-        const fill = setTimeout(() => {
-            if (loadingRef.current) return
-            handleScroll()
-            fillDelayRef.current = loadingRef.current
-                ? Math.min(fillDelayRef.current * 2, FILL_DELAY_MAX)
-                : FILL_DELAY_MIN
-        }, fillDelayRef.current)
+        // スナップショット起動ではloading/hasMoreDataが差し替え前後で変わらないため、差し替え(snapshot解除)でも再判定する。
+        // 行の高さは後から変わる(Suspenseの解決でミュート行が消えるなど)が、そのとき依存値もscrollイベントも動かないので、
+        // 内容の大きさが変わったときも判定を予約する(予約済みなら重ねない)
+        let fill: ReturnType<typeof setTimeout> | undefined
+        const scheduleFill = () => {
+            if (fill !== undefined) return
+            fill = setTimeout(() => {
+                fill = undefined
+                if (loadingRef.current) return
+                handleScroll()
+                fillDelayRef.current = loadingRef.current
+                    ? Math.min(fillDelayRef.current * 2, FILL_DELAY_MAX)
+                    : FILL_DELAY_MIN
+            }, fillDelayRef.current)
+        }
+        scheduleFill()
+        const stopObserving = observeContentResize(el, scheduleFill)
         return () => {
             el.removeEventListener('scroll', handleScroll)
+            stopObserving()
             clearTimeout(fill)
         }
     }, [hasMoreData, initialLoaded, loading, snapshot])
